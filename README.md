@@ -14,7 +14,7 @@
 
 ## Launch video
 
-<!-- VIDEO: on github.com, edit this file, delete this comment line, and drag launch-video.mp4 here. GitHub inserts a link that plays as a video. -->
+https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 
 ## What's inside
 
