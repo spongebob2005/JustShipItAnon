@@ -1,93 +1,189 @@
-# JustShipItAnon
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/brand/logo-on-dark.svg">
+    <img src="public/brand/logo.svg" alt="JustShipItAnon" width="420">
+  </picture>
+</p>
 
-A white-label product studio in one Next.js app:
+<p align="center">
+  <strong>You brief it. We build it. We ship it.</strong><br>
+  A white-label product studio in one Next.js app: marketing site, studio dashboard and client portal.
+</p>
 
-- **Marketing site** (`/`, `/start`): services, process, client-portal preview, pricing, FAQ and a project brief form that lands in the studio's lead inbox.
-- **Studio dashboard** (`/admin`): projects, clients, leads, invoices.
-- **Client portal** (`/portal`): a live tracking page per project where clients review deliverables, read updates, message the team and see invoices.
+---
 
-## Run it
+## Launch video
+
+[![Watch the 25-second launch video](media/launch-video-poster.jpg)](media/launch-video.mp4)
+
+<sub>25 s · 1080p · original music. Click the image to open <code>media/launch-video.mp4</code>.</sub>
+
+## What's inside
+
+| | Where | What it does |
+|---|---|---|
+| 🌐 **Marketing site** | `/`, `/start` | Services, process, pricing, FAQ, and a brief form that drops straight into your lead inbox |
+| 🛠️ **Studio dashboard** | `/admin` | Projects, clients, leads, invoices, and an outbox of every email the app sends |
+| 📦 **Client portal** | `/portal` | A live tracking page per project: milestones, deliverables to approve, messages, invoices |
+| 💳 **Online payments** | invoice pages | Clients pay invoices through Dodo Payments; paid invoices update themselves |
+| ✉️ **Email notifications** | automatic | Clients and the studio hear about every ship, review, message, invoice and payment |
+
+## Quick start
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000
+npm run dev     # http://localhost:3000
 ```
 
-The SQLite database is created and seeded on first request at `data/justshipitanon.db`. Delete that file to start fresh.
+That's it: no database server and no API keys. A SQLite file is created and filled with demo data on the first request (`data/justshipitanon.db`; delete it to start fresh).
 
-Demo accounts (shown on `/login` in dev only):
-
-| Role   | Email                      | Password        |
-| ------ | -------------------------- | --------------- |
-| Studio | `admin@justshipitanon.dev` | `shipit-admin`  |
-| Client | `client@example.com`       | `shipit-client` |
-
-These demo logins and the sample projects exist **only in development**. In production (`npm start`) the first run creates just the studio login: from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if set, otherwise with a random password printed once in the server log. Set `SEED_DEMO=1` if you want the sample data in production anyway (its passwords are random too).
-
-## The loop
-
-1. A prospect sends a brief on `/start` → it appears in **Leads**.
-2. **Convert to client** creates their account and shows a one-time password to send them.
-3. **Open a project** with milestones, dates and budget.
-4. **Ship a deliverable** (title + link + notes). Same title again = a new version.
-5. The client **approves** or **requests changes** with a note. The note also lands in the message thread.
-6. Send **invoices** from the project page. Clients see only sent/paid ones and can print or save them as PDF.
-
-Every action is written to the project's activity timeline.
-
-## Stack
-
-- Next.js 16 (App Router, Server Actions), React 19, Tailwind CSS 4, TypeScript
-- SQLite via Node's built-in `node:sqlite` (needs **Node 22.5+**; no native modules, no ORM)
-- Session auth: bcrypt password hashes, random session tokens stored hashed, httpOnly cookies
-- Zod for input validation
-
-`cacheComponents` is turned off in `next.config.ts` on purpose: almost every page reads the session and the database per request.
-
-## Where things live
-
-```
-src/content/site.ts        all marketing copy, prices, FAQ: edit this to rebrand
-src/lib/db.ts              schema, first-run seed, query helpers
-src/lib/auth.ts            sessions, requireUser()
-src/lib/queries.ts         read queries + per-user access checks
-src/app/actions/*.ts       server actions (each re-checks auth and ownership)
-src/components/project-view.tsx   the shared project tracking page
-src/lib/notify.ts          who gets emailed for each event
-src/lib/email.ts           email template, Resend sender, outbox log
-src/lib/payments.ts        Dodo Payments client + marking invoices paid
-src/app/api/payments/webhook/route.ts   Dodo Payments webhook
-```
-
-## Deploying
-
-This needs a host with a **persistent disk** (a VPS, Fly.io or Railway with a volume, etc.) because SQLite is a file. Serverless hosts like Vercel will lose the data. Set `DATABASE_PATH` to a file on the volume.
-
-**`APP_URL` is required in production** (e.g. `https://portal.yourstudio.com`): links in emails and payment return URLs are built from it, and the server refuses to serve requests without it rather than trusting the spoofable `Host` header.
-
-## Payments and email
-
-Both are optional and switch on from environment variables (copy `.env.example` to `.env.local`). Without them the app works as before.
-
-**Online payments (Dodo Payments).** Clients get a "Pay online" button on every sent invoice. Paying marks the invoice paid, logs it on the project and emails a receipt. To switch it on:
-1. In the Dodo dashboard create **one product**: one-time, **pay what you want** turned on, in the same currency as `CURRENCY`. Name it something like "Invoice payment". The app sets the exact invoice amount on every checkout, so this one product covers all invoices. Put its id in `DODO_PAYMENTS_PRODUCT_ID`.
-2. Create an API key and put it in `DODO_PAYMENTS_API_KEY`.
-3. Add a webhook (Developer → Webhooks) pointing to `https://YOUR_DOMAIN/api/payments/webhook` with `payment.succeeded` and `payment.failed`, and put its secret in `DODO_PAYMENTS_WEBHOOK_KEY`.
-4. Test with test-mode keys first. Set `DODO_PAYMENTS_ENVIRONMENT=live_mode` only when you're ready to take real money.
-
-Locally, webhooks can't reach `localhost`, but you don't need them there: when the client returns from checkout the invoice page asks Dodo for the payment directly. Dodo is a merchant of record and may add sales tax on top; an invoice counts as paid when the payment covers at least its amount.
-
-**Email (Resend).** Set `RESEND_API_KEY` and `EMAIL_FROM` (an address on a domain you've verified in Resend). Without a key, nothing is sent: every email is kept on **Studio → Outbox**, rendered exactly as it would arrive.
-
-Who gets what:
-
-| Event | Client | Studio |
+| Log in as | Email | Password |
 |---|---|---|
-| Deliverable shipped | ✓ "ready for review" | |
+| Studio | `admin@justshipitanon.dev` | `shipit-admin` |
+| Client | `client@example.com` | `shipit-client` |
+
+> Demo accounts and sample projects exist **only in development**. See [Going live](#going-live) for production.
+
+**Requirements:** Node.js **22.13 or newer**. The app uses Node's built-in `node:sqlite`, so there are no native modules to compile.
+
+## How a project flows
+
+```
+ Brief ──▶ Lead ──▶ Client ──▶ Project ──▶ Ship ──▶ Review ──▶ Invoice ──▶ Paid
+ /start    inbox    account    milestones  v1, v2…  approve /   sent to     online or
+                    + one-time                      request     portal      marked by
+                    password                        changes                 the studio
+```
+
+1. A prospect sends a brief on `/start`, and it lands in **Leads**.
+2. **Convert to client** creates their account and shows a one-time password to send them.
+3. **Open a project** with milestones, dates and a budget.
+4. **Ship a deliverable** (title, link, notes). Shipping the same title again creates a new version.
+5. The client **approves**, or **requests changes** with a note that also goes into the message thread.
+6. **Send an invoice.** Clients can pay it online, or print it and save it as a PDF.
+
+Every step is recorded on the project's activity timeline and triggers the right email.
+
+## Configuration
+
+Create a `.env.local` file in the project root (it's git-ignored). **Everything is optional in development**; without keys, payments are hidden and emails go to the Outbox only.
+
+| Variable | Needed for | Notes |
+|---|---|---|
+| `APP_URL` | **production (required)** | Public address, e.g. `https://portal.yourstudio.com`. Used for links in emails and payment return URLs |
+| `DATABASE_PATH` | production | SQLite file location. Default `data/justshipitanon.db`; point it at a persistent disk |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first run | Your studio login. In production, if no password is set, a random one is printed **once** in the server log |
+| `SEED_DEMO` | optional | `1` adds sample data in production too (with random passwords) |
+| `CURRENCY` | optional | Invoice currency, default `USD` |
+| `DODO_PAYMENTS_API_KEY` | payments | From the Dodo dashboard |
+| `DODO_PAYMENTS_PRODUCT_ID` | payments | Your "pay what you want" product (see below) |
+| `DODO_PAYMENTS_WEBHOOK_KEY` | payments | Webhook signing secret |
+| `DODO_PAYMENTS_ENVIRONMENT` | payments | `test_mode` (default) or `live_mode` |
+| `RESEND_API_KEY` | email | Without it, emails are only kept on **Studio → Outbox** |
+| `EMAIL_FROM` | email | e.g. `JustShipItAnon <hello@yourdomain.com>`, on a domain verified in Resend |
+| `STUDIO_NOTIFY_EMAIL` | optional | Where studio alerts go (comma-separated). Default: every admin account |
+
+<details>
+<summary><strong>Copy-paste template</strong></summary>
+
+```bash
+APP_URL=http://localhost:3000
+# DATABASE_PATH=/var/data/justshipitanon.db
+# ADMIN_EMAIL=you@yourstudio.com
+# ADMIN_PASSWORD=change-me
+CURRENCY=USD
+
+DODO_PAYMENTS_API_KEY=
+DODO_PAYMENTS_WEBHOOK_KEY=
+DODO_PAYMENTS_PRODUCT_ID=
+DODO_PAYMENTS_ENVIRONMENT=test_mode
+
+RESEND_API_KEY=
+EMAIL_FROM="Your Studio <hello@yourstudio.com>"
+# STUDIO_NOTIFY_EMAIL=you@yourstudio.com
+```
+</details>
+
+### 💳 Payments with Dodo Payments
+
+1. In the Dodo dashboard, create **one product**: one-time, **"pay what you want"** turned on, in your `CURRENCY`. Call it something like *Invoice payment*. The app fixes each checkout to the exact invoice amount, so this single product covers every invoice.
+2. Create an API key.
+3. Add a webhook (**Developer → Webhooks**) to `https://YOUR_DOMAIN/api/payments/webhook`, subscribed to `payment.succeeded` and `payment.failed`.
+4. Pay a test invoice in **test mode** first. Switch to `live_mode` only when Dodo has verified your business.
+
+Good to know:
+- **No webhook needed locally.** When a client comes back from checkout, the invoice page asks Dodo for the payment directly.
+- **Fakes are rejected.** Forged webhooks, underpayments, the wrong currency, and pending payments never mark an invoice paid.
+- **Duplicates are harmless.** If the same payment is reported twice, the client is only emailed once.
+- **Sales tax:** Dodo is a merchant of record and may add tax on top. An invoice counts as paid when the payment covers at least its amount.
+
+### ✉️ Email with Resend
+
+Set `RESEND_API_KEY` and `EMAIL_FROM`, after verifying your domain in Resend. Until then, nothing leaves the server: every email is shown on **Studio → Outbox** exactly as it would arrive.
+
+| Event | Client gets | Studio gets |
+|---|---|---|
+| Deliverable shipped | "Ready for review" | |
 | Client approves / requests changes | | ✓ with their note |
 | New message | ✓ if the studio wrote it | ✓ if the client wrote it |
-| Invoice sent | ✓ with link to pay | |
-| Invoice paid | ✓ receipt | ✓ if paid online |
-| New brief from the website | ✓ short confirmation | ✓ with the full brief |
+| Invoice sent | ✓ with a link to pay | |
+| Invoice paid | Receipt | ✓ if paid online |
+| New brief from the website | Short confirmation | ✓ with the full brief |
 
-Studio emails go to `STUDIO_NOTIFY_EMAIL` (comma-separated) or, if unset, every admin account. Emails send after the page responds, so clicks never wait on the provider; failures are recorded on the Outbox page.
+Emails are sent after the page responds, so clicks never wait on the provider, and failed sends show up on the Outbox page.
+
+## Going live
+
+- [ ] **Pick a host with a persistent disk**, such as a VPS, Railway, or Fly.io with a volume. SQLite is a file, so serverless hosts like Vercel would lose your data.
+- [ ] **Set `APP_URL`.** The server refuses to serve requests without it, rather than trust the spoofable `Host` header.
+- [ ] **Set `DATABASE_PATH`** to a file on the persistent disk.
+- [ ] **Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`**, or find the generated password in the first startup log.
+- [ ] **Add the Dodo and Resend keys** (see above).
+- [ ] **Build and run:** `npm ci && npm run build && npm start`.
+- [ ] **Back up the database file regularly.** Your whole business lives in it.
+- [ ] **Check Studio → Outbox:** it should show email as *Live* and payments as *On*.
+
+## Project structure
+
+```
+src/
+├── content/site.ts            ← all marketing copy, prices and FAQ (edit this to rebrand)
+├── app/
+│   ├── (site)/                marketing site + brief form
+│   ├── admin/                 studio dashboard (projects, clients, leads, invoices, outbox)
+│   ├── portal/                client portal
+│   ├── invoices/[id]/         printable invoice + "Pay online"
+│   ├── actions/               server actions (each re-checks login and ownership)
+│   └── api/payments/webhook/  Dodo Payments webhook
+├── components/                UI, including the shared project tracking page
+├── lib/
+│   ├── db.ts                  schema, migrations, first-run seed
+│   ├── auth.ts                sessions and requireUser()
+│   ├── queries.ts             reads + per-user access checks
+│   ├── payments.ts            Dodo client + marking invoices paid
+│   ├── notify.ts              who gets emailed for each event
+│   └── email.ts               email template, Resend sender, outbox
+└── instrumentation.ts         startup checks (APP_URL in production)
+public/brand/                  logo, mark, social image (SVG + PNG)
+```
+
+## Tech stack
+
+**Next.js 16** (App Router, Server Actions) · **React 19** · **Tailwind CSS 4** · **TypeScript** · **SQLite** via `node:sqlite` · **Zod** · **Dodo Payments** · **Resend**
+
+## Security notes
+
+- Passwords are hashed with bcrypt. Session tokens are random and stored hashed, in httpOnly cookies.
+- Every server action re-checks who's logged in and whether they own the data. Other clients' projects return 404.
+- Anything a user types is escaped before it goes into an email. Email previews on the Outbox run in a sandboxed frame.
+- Payment webhooks are signature-verified, and amounts are checked against the invoice.
+- Demo passwords never exist in production databases.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server with demo data |
+| `npm run build` | Production build |
+| `npm start` | Run the production build (needs `APP_URL`) |
+| `npm run lint` | ESLint |
