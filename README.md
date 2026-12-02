@@ -10,6 +10,21 @@
   A white-label product studio in one Next.js app: marketing site, studio dashboard and client portal.
 </p>
 
+<p align="center">
+  <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-149ECA?style=for-the-badge&logo=react&logoColor=white">
+  <img alt="TypeScript 5" src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+  <img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white">
+  <img alt="Zod 4" src="https://img.shields.io/badge/Zod-4-3E67B1?style=for-the-badge&logo=zod&logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="Node.js 22.13+" src="https://img.shields.io/badge/Node.js-22.13%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white">
+  <img alt="SQLite via node:sqlite" src="https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?style=for-the-badge&logo=sqlite&logoColor=white">
+  <img alt="Payments: Dodo Payments" src="https://img.shields.io/badge/Payments-Dodo_Payments-ff4f00?style=for-the-badge">
+  <img alt="Email: Resend" src="https://img.shields.io/badge/Email-Resend-000000?style=for-the-badge&logo=resend&logoColor=white">
+</p>
+
 ---
 
 ## Launch video
