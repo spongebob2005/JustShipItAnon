@@ -50,8 +50,6 @@ next-env.d.ts
 *.sqlite
 *.sqlite3
 
-# keep an example env file committable
-!.env.example
 
 # logs
 *.log
