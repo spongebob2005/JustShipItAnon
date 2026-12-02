@@ -14,9 +14,7 @@
 
 ## Launch video
 
-[![Watch the 25-second launch video](media/launch-video-poster.jpg)](media/launch-video.mp4)
-
-<sub>25 s · 1080p · original music. Click the image to open <code>media/launch-video.mp4</code>.</sub>
+<!-- VIDEO: on github.com, edit this file, delete this comment line, and drag launch-video.mp4 here. GitHub inserts a link that plays as a video. -->
 
 ## What's inside
 
