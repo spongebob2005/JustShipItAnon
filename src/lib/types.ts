@@ -1,0 +1,125 @@
+export type Role = "admin" | "client";
+
+export type User = {
+  id: number;
+  email: string;
+  name: string;
+  company: string | null;
+  role: Role;
+  created_at: number;
+};
+
+export const PROJECT_STATUSES = ["intake", "building", "review", "shipped", "paused"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export type Project = {
+  id: number;
+  name: string;
+  summary: string | null;
+  client_id: number;
+  status: ProjectStatus;
+  budget_cents: number;
+  start_date: string | null;
+  due_date: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+export type ProjectRow = Project & {
+  client_name: string;
+  client_company: string | null;
+  client_email: string;
+  milestones_total: number;
+  milestones_done: number;
+  awaiting_review: number;
+};
+
+export type Milestone = {
+  id: number;
+  project_id: number;
+  title: string;
+  due_date: string | null;
+  done: number;
+  position: number;
+};
+
+export type DeliverableStatus = "in_review" | "approved" | "changes_requested";
+export type Deliverable = {
+  id: number;
+  project_id: number;
+  title: string;
+  notes: string | null;
+  url: string | null;
+  version: number;
+  status: DeliverableStatus;
+  review_note: string | null;
+  reviewed_at: number | null;
+  created_at: number;
+};
+
+export type Message = {
+  id: number;
+  project_id: number;
+  user_id: number;
+  body: string;
+  created_at: number;
+  author_name: string;
+  author_role: Role;
+};
+
+export const INVOICE_STATUSES = ["draft", "sent", "paid"] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+export type Invoice = {
+  id: number;
+  project_id: number;
+  title: string;
+  amount_cents: number;
+  status: InvoiceStatus;
+  due_date: string | null;
+  paid_at: number | null;
+  created_at: number;
+  /** Latest Dodo Payments checkout session opened for this invoice. */
+  checkout_session_id: string | null;
+  /** Dodo payment id once paid online. */
+  payment_id: string | null;
+  /** "online" when paid through Dodo Payments, "manual" when the studio marked it paid. */
+  paid_via: "online" | "manual" | null;
+};
+
+export type Activity = {
+  id: number;
+  project_id: number;
+  message: string;
+  created_at: number;
+  actor_name: string | null;
+};
+
+export const LEAD_STATUSES = ["new", "contacted", "won", "lost"] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+export type Lead = {
+  id: number;
+  name: string;
+  email: string;
+  company: string | null;
+  project_type: string | null;
+  budget: string | null;
+  timeline: string | null;
+  details: string;
+  status: LeadStatus;
+  converted_user_id: number | null;
+  created_at: number;
+};
+
+/** `fields` echoes submitted values back so React's post-action form reset doesn't wipe what the user typed. */
+export type FormState = { ok?: boolean; error?: string; message?: string; secret?: string; fields?: Record<string, string> } | undefined;
+
+export type EmailLog = {
+  id: number;
+  to_email: string;
+  subject: string;
+  body_text: string;
+  body_html: string;
+  status: "sent" | "logged" | "failed";
+  error: string | null;
+  created_at: number;
+};

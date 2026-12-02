@@ -1,0 +1,69 @@
+import Link from "next/link";
+import { Logo } from "@/components/ui";
+import { site } from "@/content/site";
+
+const nav = [
+  { href: "/#services", label: "Services" },
+  { href: "/#process", label: "Process" },
+  { href: "/#portal", label: "Portal" },
+  { href: "/#pricing", label: "Pricing" },
+  { href: "/#faq", label: "FAQ" },
+];
+
+export default function SiteLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-5">
+          <Logo />
+          <nav className="hidden items-center gap-6 text-sm font-semibold md:flex">
+            {nav.map((n) => (
+              <Link key={n.href} href={n.href} className="hover:text-signal">
+                {n.label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex items-center gap-3">
+            <Link href="/login" className="btn btn-sm btn-ghost hidden sm:inline-flex">
+              Client login
+            </Link>
+            <Link href="/start" className="btn btn-sm btn-signal">
+              Start a project →
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      <main>{children}</main>
+
+      <footer className="bg-ink text-paper">
+        <div className="hazard h-3" />
+        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 md:grid-cols-[2fr_1fr_1fr]">
+          <div>
+            <Logo invert />
+            <p className="mt-4 max-w-sm text-sm text-paper/70">{site.pitch}</p>
+          </div>
+          <div className="grid content-start gap-2 text-sm">
+            <p className="label !text-paper/50">Studio</p>
+            {nav.map((n) => (
+              <Link key={n.href} href={n.href} className="hover:text-signal">
+                {n.label}
+              </Link>
+            ))}
+          </div>
+          <div className="grid content-start gap-2 text-sm">
+            <p className="label !text-paper/50">Clients</p>
+            <Link href="/start" className="hover:text-signal">Start a project</Link>
+            <Link href="/login" className="hover:text-signal">Client portal</Link>
+            <a href={`mailto:${site.email}`} className="hover:text-signal">{site.email}</a>
+          </div>
+        </div>
+        <div className="border-t border-paper/15">
+          <p className="label mx-auto max-w-7xl px-5 py-5 !text-paper/40">
+            © {new Date().getFullYear()} {site.name} · Shipped, not signed.
+          </p>
+        </div>
+      </footer>
+    </>
+  );
+}

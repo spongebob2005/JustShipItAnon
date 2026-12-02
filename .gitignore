@@ -39,3 +39,39 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local database
+/data
+# sqlite files anywhere (DATABASE_PATH can point outside /data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# keep an example env file committable
+!.env.example
+
+# logs
+*.log
+logs/
+
+# test output
+/test-results/
+/playwright-report/
+/blob-report/
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+Thumbs.db
+
+# local AI-agent settings
+.claude/settings.local.json
+
+# separate project with its own git repo (the launch video); never commit it into the app
+/justshipitanon-launch-video/

@@ -1,0 +1,82 @@
+import { after } from "next/server";
+import { emailFrom, emailMode } from "./config";
+import { run } from "./db";
+
+export type EmailMessage = { to: string; subject: string; text: string; html: string };
+
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/**
+ * Brand email layout. `paragraphs` are plain text (escaped here); `quote` is optional user text
+ * shown as a block quote; `cta` is a single button.
+ */
+export function renderEmail(opts: {
+  to: string;
+  subject: string;
+  heading: string;
+  paragraphs: string[];
+  quote?: string | null;
+  cta?: { label: string; url: string };
+}): EmailMessage {
+  const { to, subject, heading, paragraphs, quote, cta } = opts;
+  const text = [
+    heading,
+    "",
+    ...paragraphs,
+    ...(quote ? ["", ...quote.split("\n").map((l) => `> ${l}`)] : []),
+    ...(cta ? ["", `${cta.label}: ${cta.url}`] : []),
+    "",
+    "— JustShipItAnon",
+  ].join("\n");
+
+  const html = `<!doctype html><html><body style="margin:0;background:#f2eee4;font-family:Arial,Helvetica,sans-serif;color:#141311">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2eee4;padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fbf9f4;border:2px solid #141311">
+<tr><td style="padding:18px 24px;border-bottom:2px solid #141311;font-weight:800;letter-spacing:.02em;font-size:15px">JUSTSHIPIT<span style="color:#ff4f00">/</span>ANON</td></tr>
+<tr><td style="padding:28px 24px">
+<h1 style="margin:0 0 16px;font-size:22px;line-height:1.25;text-transform:uppercase">${esc(heading)}</h1>
+${paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#3b3833">${esc(p)}</p>`).join("")}
+${quote ? `<blockquote style="margin:16px 0;padding:10px 14px;border-left:4px solid #ff4f00;background:#f2eee4;font-size:14px;line-height:1.5;white-space:pre-line">${esc(quote)}</blockquote>` : ""}
+${cta ? `<p style="margin:22px 0 4px"><a href="${esc(cta.url)}" style="display:inline-block;background:#ff4f00;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 20px;border:2px solid #141311">${esc(cta.label)} &rarr;</a></p>` : ""}
+</td></tr>
+<tr><td style="padding:14px 24px;border-top:2px solid #141311;font-size:12px;color:#77716a">Sent by JustShipItAnon.</td></tr>
+</table></td></tr></table></body></html>`;
+
+  return { to, subject, text, html };
+}
+
+/** Sends now (or records it in the outbox when no provider is configured). Never throws. */
+export async function sendEmail(msg: EmailMessage): Promise<void> {
+  const record = (status: "sent" | "logged" | "failed", error: string | null = null) =>
+    run(
+      "INSERT INTO emails (to_email, subject, body_text, body_html, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      msg.to, msg.subject, msg.text, msg.html, status, error, Date.now(),
+    );
+
+  if (emailMode() === "outbox") {
+    record("logged");
+    return;
+  }
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: emailFrom(), to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text }),
+    });
+    if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    record("sent");
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    console.error("[email] send failed:", error);
+    record("failed", error);
+  }
+}
+
+/** Queue emails to go out after the response, so clicks never wait on the email provider. */
+export function queueEmails(messages: EmailMessage[]) {
+  if (messages.length === 0) return;
+  after(async () => {
+    for (const m of messages) await sendEmail(m);
+  });
+}

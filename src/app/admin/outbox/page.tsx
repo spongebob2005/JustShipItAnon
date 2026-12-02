@@ -1,0 +1,62 @@
+import type { Metadata } from "next";
+import { Badge, Empty, PageHeader, Stat } from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+import { emailMode, paymentsEnabled } from "@/lib/config";
+import { all, get } from "@/lib/db";
+import { ago } from "@/lib/format";
+import type { EmailLog } from "@/lib/types";
+
+export const metadata: Metadata = { title: "Outbox" };
+
+const tone = { sent: "good", logged: "info", failed: "bad" } as const;
+const label = { sent: "Sent", logged: "Outbox only", failed: "Failed" } as const;
+
+export default async function OutboxPage() {
+  await requireUser("admin");
+  const emails = all<EmailLog>("SELECT * FROM emails ORDER BY created_at DESC, id DESC LIMIT 100");
+  const count = (s: string) => get<{ n: number }>("SELECT COUNT(*) AS n FROM emails WHERE status = ?", s)?.n ?? 0;
+  const live = emailMode() === "resend";
+
+  return (
+    <>
+      <PageHeader kicker="Notifications" title="Outbox" />
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <Stat label="Email" value={live ? "Live" : "Outbox mode"} hint={live ? "sending through Resend" : "set RESEND_API_KEY to send for real"} />
+        <Stat label="Online payments" value={paymentsEnabled() ? "On" : "Off"} hint={paymentsEnabled() ? `Dodo Payments · ${process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ? "live" : "test mode"}` : "set the DODO_PAYMENTS_ keys to turn on"} />
+        <Stat label="Failed sends" value={count("failed")} hint={`${count("sent")} sent · ${count("logged")} outbox only`} accent={count("failed") > 0} />
+      </div>
+
+      {!live && (
+        <p className="mb-6 border-2 border-ink bg-paper-2 px-4 py-3 text-sm">
+          No email provider is set, so nothing leaves this server. Every notification the app would send is kept here
+          instead, exactly as the recipient would see it.
+        </p>
+      )}
+
+      {emails.length === 0 ? (
+        <Empty>No emails yet. Ship a deliverable, send an invoice or post a message and it will appear here.</Empty>
+      ) : (
+        <ul className="space-y-3">
+          {emails.map((e) => (
+            <li key={e.id} className="card">
+              <details className="group">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-paper-2">
+                  <Badge tone={tone[e.status]}>{label[e.status]}</Badge>
+                  <span className="min-w-0 flex-1 font-semibold">{e.subject}</span>
+                  <span className="font-mono text-xs text-muted">to {e.to_email} · {ago(e.created_at)}</span>
+                  <span className="font-mono text-xs text-muted group-open:rotate-90">▸</span>
+                </summary>
+                <div className="border-t-2 border-ink">
+                  {e.error && <p className="border-b-2 border-ink bg-bad/10 px-4 py-2 font-mono text-xs text-bad">{e.error}</p>}
+                  {/* Sandboxed with no permissions: the preview can't run scripts or navigate this page. */}
+                  <iframe title={`Email: ${e.subject}`} srcDoc={e.body_html} sandbox="" className="h-[460px] w-full bg-paper" />
+                </div>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
