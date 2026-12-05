@@ -2,26 +2,36 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { setLeadStatus } from "@/app/actions/leads";
 import { Submit } from "@/components/forms";
+import { ListFilters, Pager } from "@/components/list-controls";
 import { LeadConvert } from "./lead-convert";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { ago, leadCode, leadStatus } from "@/lib/format";
-import { listLeads } from "@/lib/queries";
+import { pageQuery, type SearchParams } from "@/lib/paging";
+import { leadsPage } from "@/lib/queries";
 import { LEAD_STATUSES } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Leads" };
 
-export default async function LeadsPage() {
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser("admin");
-  const leads = listLeads();
+  const query = pageQuery(await searchParams, 20);
+  const page = leadsPage(query);
+  const leads = page.rows;
 
   return (
     <>
       <PageHeader kicker="Briefs from /start" title="Leads">
         <Link href="/start" target="_blank" rel="noopener noreferrer" className="btn btn-sm">Open brief form ↗</Link>
       </PageHeader>
+      <ListFilters
+        path="/admin/leads"
+        query={query}
+        placeholder="Search names, emails, companies or briefs"
+        statuses={LEAD_STATUSES.map((s) => ({ value: s, label: leadStatus[s].label }))}
+      />
       {leads.length === 0 ? (
-        <Empty>No briefs yet. Share your /start page.</Empty>
+        <Empty>{query.q || query.status ? "No leads match." : "No briefs yet. Share your /start page."}</Empty>
       ) : (
         <div className="grid gap-4">
           {leads.map((l) => {
@@ -60,6 +70,7 @@ export default async function LeadsPage() {
           })}
         </div>
       )}
+      <Pager path="/admin/leads" page={page} query={query} />
     </>
   );
 }

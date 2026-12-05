@@ -10,10 +10,16 @@ const SESSION_DAYS = 30;
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
+// 32 symbols with no look-alikes (no i, l, o, u), so each random byte maps to one evenly (256 = 8 × 32).
+const PASSWORD_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
+
+/**
+ * Temporary password handed to a new or reset client, e.g. "7kq2-m9xa-c4tp-h83n": 80 random bits,
+ * easy to read out or retype. The user must replace it at first login (must_change_password).
+ */
 export function generatePassword() {
-  // Readable temp password, e.g. "ship-7kq2-m9xa"
-  const chunk = () => crypto.randomBytes(3).toString("base64url").toLowerCase().replace(/[^a-z0-9]/g, "x").slice(0, 4);
-  return `ship-${chunk()}-${chunk()}`;
+  const chars = [...crypto.randomBytes(16)].map((b) => PASSWORD_ALPHABET[b & 31]).join("");
+  return chars.match(/.{4}/g)!.join("-");
 }
 
 export async function createSession(userId: number) {
@@ -30,6 +36,11 @@ export async function createSession(userId: number) {
   });
 }
 
+/** Ends every session a user has, on every device. */
+export function endAllSessions(userId: number) {
+  run("DELETE FROM sessions WHERE user_id = ?", userId);
+}
+
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
@@ -41,7 +52,8 @@ export const getUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const user = get<User>(
-    `SELECT u.id, u.email, u.name, u.company, u.role, u.created_at
+    `SELECT u.id, u.email, u.name, u.company, u.role, u.created_at, u.must_change_password, u.google_email,
+            (u.password_hash LIKE 'scrypt$%' OR u.password_hash LIKE '$2%') AS has_password
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ?`,
     sha256(token),
@@ -52,10 +64,53 @@ export const getUser = cache(async (): Promise<User | null> => {
 
 export const homeFor = (role: Role) => (role === "admin" ? "/admin" : "/portal");
 
-/** Use in pages, layouts and every server action. */
-export async function requireUser(role?: Role): Promise<User> {
+/** Where a user with a temporary password is sent until they choose their own. */
+export const PASSWORD_SETUP_PATH = "/account?setup=1";
+
+/**
+ * Use in pages, layouts and every server action. Users still on a temporary password are sent to
+ * set their own first; only the account page and the password change itself pass `allowTemporaryPassword`.
+ */
+export async function requireUser(role?: Role, { allowTemporaryPassword = false } = {}): Promise<User> {
   const user = await getUser();
   if (!user) redirect("/login");
+  if (user.must_change_password && !allowTemporaryPassword) redirect(PASSWORD_SETUP_PATH);
   if (role && user.role !== role) redirect(homeFor(user.role));
   return user;
+}
+
+/* ---------------- trusted devices ---------------- */
+
+const DEVICE_COOKIE = "jsia_device";
+const DEVICE_DAYS = 365;
+
+/** This browser's device id (hashed), if it has one. Not a credential: it only changes which failed-login counter applies. */
+export async function currentDeviceHash(): Promise<string | null> {
+  const id = (await cookies()).get(DEVICE_COOKIE)?.value;
+  return id && /^[A-Za-z0-9_-]{43}$/.test(id) ? sha256(id) : null;
+}
+
+/** Has this user logged in successfully from this browser before? */
+export function isTrustedDevice(deviceHash: string | null, userId: number) {
+  return Boolean(deviceHash && get("SELECT 1 AS ok FROM trusted_devices WHERE device_hash = ? AND user_id = ?", deviceHash, userId));
+}
+
+/** After a successful login: remember this browser for this user (and give it an id if it has none). */
+export async function trustThisDevice(userId: number) {
+  const jar = await cookies();
+  let id = jar.get(DEVICE_COOKIE)?.value;
+  if (!id || !/^[A-Za-z0-9_-]{43}$/.test(id)) id = crypto.randomBytes(32).toString("base64url");
+  const now = Date.now();
+  run(
+    "INSERT INTO trusted_devices (device_hash, user_id, last_used_at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET last_used_at = excluded.last_used_at",
+    sha256(id), userId, now,
+  );
+  run("DELETE FROM trusted_devices WHERE last_used_at < ?", now - DEVICE_DAYS * 86_400_000);
+  jar.set(DEVICE_COOKIE, id, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    expires: new Date(now + DEVICE_DAYS * 86_400_000),
+  });
 }

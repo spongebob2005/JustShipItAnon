@@ -1,46 +1,103 @@
 import type { Metadata } from "next";
-import { changePassword, updateProfile } from "@/app/actions/auth";
+import { changePassword, unlinkGoogle, updateProfile } from "@/app/actions/auth";
 import { AppShell } from "@/components/app-shell";
 import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { googleEnabled } from "@/lib/google";
 
 export const metadata: Metadata = { title: "Account" };
 
-export default async function AccountPage() {
-  const user = await requireUser();
+/** Result of connecting Google (?google=…), set by the OAuth callback. Fixed messages only. */
+const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
+  linked: { ok: true, text: "Google connected. You can now sign in with Google." },
+  taken: { ok: false, text: "That Google account is already connected to another login here." },
+  failed: { ok: false, text: "Connecting Google didn't finish. Try again." },
+};
+
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
+  const user = await requireUser(undefined, { allowTemporaryPassword: true });
+  const setup = Boolean(user.must_change_password);
+  const hasPassword = Boolean(user.has_password);
+  const google = googleEnabled();
+  const result = GOOGLE_RESULT[(await searchParams).google ?? ""];
+
   return (
     <AppShell user={user}>
       <PageHeader kicker={user.email} title="Account" />
+      {setup && (
+        <p role="alert" className="mb-6 border-2 border-signal bg-signal/10 px-4 py-3 font-semibold">
+          You&apos;re signed in with a temporary password. Choose your own below to continue: enter the
+          temporary one as your current password.
+        </p>
+      )}
+      {result && (
+        <p role="status" className={`mb-6 border-2 bg-card px-4 py-3 text-sm font-semibold ${result.ok ? "border-good text-good" : "border-bad text-bad"}`}>
+          {result.text}
+        </p>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Section title="Profile">
           <StatefulForm action={updateProfile} submit={<Submit>Save profile</Submit>}>
             <label className="field">
               <span className="label">Name</span>
-              <input name="name" defaultValue={user.name} required className="input" />
+              <input name="name" defaultValue={user.name} required maxLength={120} className="input" />
             </label>
             <label className="field">
               <span className="label">Company</span>
-              <input name="company" defaultValue={user.company ?? ""} className="input" />
+              <input name="company" defaultValue={user.company ?? ""} maxLength={160} className="input" />
             </label>
           </StatefulForm>
         </Section>
-        <Section title="Change password">
-          <StatefulForm action={changePassword} submit={<Submit>Update password</Submit>}>
-            <label className="field">
-              <span className="label">Current password</span>
-              <input name="current" type="password" required autoComplete="current-password" className="input" />
-            </label>
+
+        <Section title={setup ? "Choose your password" : hasPassword ? "Change password" : "Set a password"}>
+          {!hasPassword && (
+            <p className="mb-4 text-sm text-ink-2">
+              You sign in with Google. Set a password to also sign in with {user.email}.
+            </p>
+          )}
+          <StatefulForm action={changePassword} submit={<Submit>{hasPassword ? "Update password" : "Set password"}</Submit>}>
+            {hasPassword && (
+              <label className="field">
+                <span className="label">{setup ? "Temporary password" : "Current password"}</span>
+                <input name="current" type="password" required autoComplete="current-password" className="input" />
+              </label>
+            )}
             <label className="field">
               <span className="label">New password (8+ characters)</span>
-              <input name="next" type="password" required minLength={8} autoComplete="new-password" className="input" />
+              <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
             </label>
             <label className="field">
               <span className="label">Confirm new password</span>
-              <input name="confirm" type="password" required minLength={8} autoComplete="new-password" className="input" />
+              <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
             </label>
           </StatefulForm>
         </Section>
+
+        {(google || user.google_email) && (
+          <Section title="Google sign-in">
+            {user.google_email ? (
+              <>
+                <p className="text-sm">
+                  Connected to <span className="font-semibold">{user.google_email}</span>. Use &ldquo;Continue with Google&rdquo; on the
+                  sign-in page.
+                </p>
+                {hasPassword ? (
+                  <StatefulForm action={unlinkGoogle} className="mt-4 grid gap-3" submit={<Submit className="btn btn-sm">Disconnect Google</Submit>}>
+                    {null}
+                  </StatefulForm>
+                ) : (
+                  <p className="mt-3 text-sm text-muted">To disconnect Google, set a password first so you can still sign in.</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-ink-2">Sign in with one click using your Google account. Any Google account works, even one with a different email.</p>
+                <a href="/api/auth/google?link=1" className="btn btn-sm mt-4">Connect Google</a>
+              </>
+            )}
+          </Section>
+        )}
       </div>
     </AppShell>
   );

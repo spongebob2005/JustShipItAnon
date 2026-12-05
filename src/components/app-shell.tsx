@@ -1,48 +1,73 @@
+import Link from "next/link";
 import { logout } from "@/app/actions/auth";
+import { site } from "@/content/site";
+import { get } from "@/lib/db";
 import type { User } from "@/lib/types";
+import { NavLinks, type NavItem } from "./nav-links";
 import { Logo } from "./ui";
-import { NavLinks } from "./nav-links";
 
-const NAV = {
-  admin: [
-    { href: "/admin", label: "Overview", exact: true },
-    { href: "/admin/projects/new", label: "New project" },
-    { href: "/admin/clients", label: "Clients" },
-    { href: "/admin/leads", label: "Leads" },
-    { href: "/admin/invoices", label: "Invoices" },
-    { href: "/admin/outbox", label: "Outbox" },
-  ],
-  client: [
-    { href: "/portal", label: "My projects", exact: true },
-    { href: "/portal/invoices", label: "Invoices" },
-  ],
-};
+/** Counts shown next to nav items: what's waiting on this person. Two small COUNT queries. */
+function navFor(user: User): NavItem[] {
+  if (user.role === "admin") {
+    const newLeads = get<{ n: number }>("SELECT COUNT(*) AS n FROM leads WHERE status = 'new'")?.n ?? 0;
+    return [
+      { href: "/admin", label: "Overview", exact: true },
+      { href: "/admin/projects/new", label: "New project" },
+      { href: "/admin/clients", label: "Clients" },
+      { href: "/admin/leads", label: "Leads", count: newLeads, countLabel: "new" },
+      { href: "/admin/invoices", label: "Invoices" },
+      { href: "/admin/outbox", label: "Outbox & setup" },
+      { href: "/account", label: "Account" },
+    ];
+  }
+  const waiting =
+    get<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM deliverables d JOIN projects p ON p.id = d.project_id WHERE p.client_id = ? AND d.status = 'in_review')
+            + (SELECT COUNT(*) FROM invoices i JOIN projects p ON p.id = i.project_id WHERE p.client_id = ? AND i.status = 'sent') AS n`,
+      user.id,
+      user.id,
+    )?.n ?? 0;
+  const dueInvoices =
+    get<{ n: number }>("SELECT COUNT(*) AS n FROM invoices i JOIN projects p ON p.id = i.project_id WHERE p.client_id = ? AND i.status = 'sent'", user.id)?.n ?? 0;
+  return [
+    { href: "/portal", label: "Overview", exact: true, count: waiting, countLabel: "waiting on you" },
+    { href: "/portal/invoices", label: "Invoices", count: dueInvoices, countLabel: "to pay" },
+    { href: "/account", label: "Account" },
+  ];
+}
 
 export function AppShell({ user, children }: { user: User; children: React.ReactNode }) {
+  const admin = user.role === "admin";
   return (
-    <div className="min-h-dvh">
-      <header className="no-print sticky top-0 z-40 border-b-2 border-ink bg-paper">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-5">
-          <Logo href={user.role === "admin" ? "/admin" : "/portal"} />
-          <span className={`hidden font-mono text-[10px] font-bold sm:inline ${user.role === "admin" ? "bg-signal text-white" : "bg-ink text-paper"} px-1.5 py-0.5`}>
-            {user.role === "admin" ? "STUDIO" : "CLIENT"}
-          </span>
-          <NavLinks items={NAV[user.role]} />
-          <div className="ml-auto flex items-center gap-2">
-            <a href="/account" className="hidden text-right text-sm leading-tight hover:text-signal sm:block">
-              <span className="block font-semibold">{user.name}</span>
-              <span className="block text-xs text-muted">{user.company ?? user.email}</span>
-            </a>
-            <form action={logout}>
+    <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
+      <aside className="no-print sticky top-0 z-40 flex flex-col border-b-2 border-ink bg-paper md:h-dvh md:border-b-0 md:border-r-2">
+        <div className="flex items-center justify-between gap-3 px-5 py-4 md:py-6">
+          <Logo href={admin ? "/admin" : "/portal"} />
+          {admin && <span className="bg-signal px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">STUDIO</span>}
+        </div>
+        <NavLinks items={navFor(user)} />
+        <div className="mt-auto hidden border-t-2 border-ink p-4 md:block">
+          <p className="truncate text-sm font-semibold">{user.name}</p>
+          <p className="truncate text-xs text-muted">{user.company ?? user.email}</p>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            {!admin && (
+              <a href={`mailto:${site.email}`} className="text-xs underline underline-offset-2 hover:text-signal">Email the studio</a>
+            )}
+            <form action={logout} className="ml-auto">
               <button className="btn btn-sm">Log out</button>
             </form>
           </div>
         </div>
-        <div className="overflow-x-auto border-t-2 border-ink px-5 py-2 md:hidden">
-          <NavLinks items={NAV[user.role]} mobile />
+        <div className="flex items-center justify-between gap-3 border-t-2 border-ink px-5 py-2 text-sm md:hidden">
+          <Link href="/account" className="truncate font-semibold">{user.name}</Link>
+          <form action={logout}>
+            <button className="btn btn-sm">Log out</button>
+          </form>
         </div>
-      </header>
-      <main className="mx-auto max-w-7xl px-5 py-10">{children}</main>
+      </aside>
+      <main className="min-w-0 px-5 py-8 sm:px-8 md:px-10 md:py-10">
+        <div className="mx-auto max-w-6xl">{children}</div>
+      </main>
     </div>
   );
 }

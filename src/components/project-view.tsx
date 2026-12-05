@@ -13,304 +13,507 @@ import {
   updateProject,
 } from "@/app/actions/projects";
 import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, pct, projectCode, projectStatus } from "@/lib/format";
-import { activityOf, deliverablesOf, invoicesOf, listClients, messagesOf, milestonesOf } from "@/lib/queries";
-import { PROJECT_STATUSES, type ProjectRow, type User } from "@/lib/types";
+import { activityOf, clientOptions, deliverablesOf, deliverableTitles, invoicesOf, messagesOf, milestonesOf } from "@/lib/queries";
+import { PROJECT_STATUSES, type Invoice, type Milestone, type ProjectRow, type User } from "@/lib/types";
 import { ConfirmButton, Submit } from "./forms";
 import { ReviewForm } from "./review-form";
-import { Badge, Empty, Progress, Section } from "./ui";
+import { nowAndNext, ShipmentTrack } from "./shipment-track";
+import { Badge, Empty, Section } from "./ui";
 
-export function ProjectView({ project: p, user }: { project: ProjectRow; user: User }) {
+/** How many messages / deliverables a project page shows at first, and per "show older" click. */
+const MESSAGES_STEP = 100;
+const DELIVERABLES_STEP = 50;
+const MAX_SHOWN = 5000;
+
+type Shown = { tab?: string | string[]; messages?: string | string[]; deliverables?: string | string[] };
+
+const TABS = ["overview", "deliverables", "messages", "invoices", "settings"] as const;
+type Tab = (typeof TABS)[number];
+const shownLimit = (v: string | string[] | undefined, step: number) =>
+  Math.min(MAX_SHOWN, Math.max(step, Math.ceil((Number(Array.isArray(v) ? v[0] : v) || step) / step) * step));
+
+export function ProjectView({ project: p, user, shown = {} }: { project: ProjectRow; user: User; shown?: Shown }) {
   const admin = user.role === "admin";
+  const base = `${admin ? "/admin" : "/portal"}/projects/${p.id}`;
+  const requested = (Array.isArray(shown.tab) ? shown.tab[0] : shown.tab) as Tab | undefined;
+  const tab: Tab = requested && TABS.includes(requested) && (requested !== "settings" || admin) ? requested : "overview";
+  const messageLimit = shownLimit(shown.messages, MESSAGES_STEP);
+  const deliverableLimit = shownLimit(shown.deliverables, DELIVERABLES_STEP);
+  const showMore = (key: "messages" | "deliverables", value: number) => {
+    const params = new URLSearchParams({ tab: key });
+    params.set(key, String(value));
+    return `${base}?${params}#${key}`;
+  };
+
   const milestones = milestonesOf(p.id);
-  const deliverables = deliverablesOf(p.id);
-  const messages = messagesOf(p.id);
   const invoices = invoicesOf(p.id).filter((i) => admin || i.status !== "draft");
-  const activity = activityOf(p.id);
-  const progress = pct(p.milestones_done, p.milestones_total);
+  const messageCount = messagesOf(p.id, 0).total;
+  const dueCount = invoices.filter((i) => i.status === "sent").length;
   const st = projectStatus[p.status];
-  const nextMilestone = milestones.find((m) => !m.done);
+  const { now, next, finished } = nowAndNext(milestones);
+
+  const tabs: { id: Tab; label: string; count?: number; alert?: boolean }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "deliverables", label: "Deliverables", count: p.awaiting_review || undefined, alert: p.awaiting_review > 0 },
+    { id: "messages", label: "Messages", count: messageCount || undefined },
+    { id: "invoices", label: "Invoices", count: dueCount || undefined, alert: dueCount > 0 && !admin },
+    ...(admin ? [{ id: "settings" as const, label: "Settings" }] : []),
+  ];
 
   return (
-    <div className="space-y-8">
-      {/* ---------- header ---------- */}
-      <div className="border-b-2 border-ink pb-6">
-        <Link href={admin ? "/admin" : "/portal"} className="label hover:!text-signal">← All projects</Link>
+    <div>
+      {/* ---------- header: where the project is on its route ---------- */}
+      <header>
+        <Link href={admin ? "/admin" : "/portal"} className="text-sm font-semibold text-muted hover:text-signal">
+          {admin ? "All projects" : "Overview"}
+        </Link>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <p className="font-mono text-sm font-semibold text-signal">{projectCode(p.id)}</p>
             <h1 className="display mt-1 text-3xl sm:text-5xl">{p.name}</h1>
             {p.summary && <p className="mt-3 max-w-2xl text-ink-2">{p.summary}</p>}
           </div>
           <Badge tone={st.tone}>{st.label}</Badge>
         </div>
-        <dl className="mt-6 grid grid-cols-2 gap-px border-2 border-ink bg-ink sm:grid-cols-4">
-          {[
-            ["Client", p.client_company ?? p.client_name],
-            ["Started", day(p.start_date)],
-            ["Target ship date", day(p.due_date)],
-            ["Next stop", nextMilestone?.title ?? (p.milestones_total ? "All milestones done" : "—")],
-          ].map(([k, v]) => (
-            <div key={k} className="bg-card p-3">
-              <dt className="label">{k}</dt>
-              <dd className="mt-1 truncate font-semibold">{v}</dd>
+
+        <div className="mt-8 border-2 border-ink bg-card p-5 sm:p-6">
+          {milestones.length > 0 ? (
+            <ShipmentTrack stops={milestones} />
+          ) : (
+            <p className="text-sm text-muted">{admin ? "Add milestones in the overview below to draw the project's route." : "The studio is planning the milestones for this project."}</p>
+          )}
+          <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t-2 border-line pt-4 text-sm sm:grid-cols-4">
+            <div>
+              <dt className="text-muted">{finished ? "Status" : "Working on"}</dt>
+              <dd className="font-semibold">{finished ? "All milestones done" : (now?.title ?? "Planning")}</dd>
             </div>
-          ))}
-        </dl>
-        <div className="mt-4 flex items-center gap-3">
-          <Progress value={progress} />
-          <span className="font-mono text-sm font-bold">{progress}%</span>
+            <div>
+              <dt className="text-muted">Then</dt>
+              <dd className="font-semibold">{next?.title ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Milestones</dt>
+              <dd className="font-semibold">{p.milestones_done} of {p.milestones_total} done ({pct(p.milestones_done, p.milestones_total)}%)</dd>
+            </div>
+            <div>
+              <dt className="text-muted">{p.status === "shipped" ? "Shipped" : "Target ship date"}</dt>
+              <dd className="font-semibold">{day(p.due_date)}</dd>
+            </div>
+          </dl>
         </div>
-      </div>
+      </header>
 
-      <div className="grid gap-8 lg:grid-cols-[1.6fr_1fr]">
-        {/* ---------- main column ---------- */}
-        <div className="space-y-8">
-          <Section
-            title="Deliverables"
-            aside={p.awaiting_review > 0 ? <Badge tone="warn">{p.awaiting_review} awaiting review</Badge> : undefined}
+      {/* ---------- tabs ---------- */}
+      <nav aria-label="Project sections" className="mt-10 flex gap-1 overflow-x-auto border-b-2 border-ink">
+        {tabs.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === "overview" ? base : `${base}?tab=${t.id}`}
+            scroll={false}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`-mb-0.5 flex shrink-0 items-center gap-2 border-2 px-4 py-2 text-sm font-semibold ${
+              tab === t.id ? "border-ink border-b-paper bg-paper" : "border-transparent text-ink-2 hover:text-signal"
+            }`}
           >
-            {admin && (
-              <details className="mb-5 border-2 border-ink bg-paper-2 open:bg-paper-2" open={deliverables.length === 0}>
-                <summary className="cursor-pointer px-3 py-2 font-bold">📦 Ship a deliverable</summary>
-                <form action={shipDeliverable} className="grid gap-3 border-t-2 border-ink p-3">
-                  <input type="hidden" name="project_id" value={p.id} />
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="field">
-                      <span className="label">Title (same title = new version)</span>
-                      <input name="title" required className="input" list="deliverable-titles" placeholder="e.g. Staging build" />
-                      <datalist id="deliverable-titles">
-                        {[...new Set(deliverables.map((d) => d.title))].map((t) => <option key={t} value={t} />)}
-                      </datalist>
-                    </label>
-                    <label className="field">
-                      <span className="label">Link</span>
-                      <input name="url" type="url" className="input" placeholder="https://" />
-                    </label>
-                  </div>
-                  <label className="field">
-                    <span className="label">Notes for the client</span>
-                    <textarea name="notes" rows={3} className="input" placeholder="What changed, what to look at, how to test." />
-                  </label>
-                  <div><Submit pendingText="Shipping…">Ship it →</Submit></div>
-                </form>
-              </details>
+            {t.label}
+            {t.count !== undefined && (
+              <span className={`px-1.5 font-mono text-xs ${t.alert ? "bg-signal text-white" : "bg-paper-2 text-ink-2"}`}>{t.count}</span>
             )}
-            {deliverables.length === 0 ? (
-              <Empty>Nothing shipped yet. The first drop will show up here.</Empty>
-            ) : (
-              <ul className="space-y-3">
-                {deliverables.map((d) => {
-                  const ds = deliverableStatus[d.status];
-                  return (
-                    <li key={d.id} className={`border-2 p-4 ${d.status === "in_review" ? "border-signal" : "border-ink"}`}>
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <p className="font-bold">
-                            {d.title} <span className="font-mono text-xs text-muted">v{d.version}</span>
-                          </p>
-                          <p className="label mt-0.5">Shipped {ago(d.created_at)}</p>
-                        </div>
-                        <Badge tone={ds.tone}>{ds.label}</Badge>
-                      </div>
-                      {d.notes && <p className="mt-3 whitespace-pre-line text-sm text-ink-2">{d.notes}</p>}
-                      {d.url && (
-                        <a href={d.url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block break-all font-mono text-sm font-semibold text-info underline underline-offset-2">
-                          {d.url} ↗
-                        </a>
-                      )}
-                      {d.review_note && (
-                        <p className={`mt-3 border-l-4 pl-3 text-sm ${d.status === "approved" ? "border-good" : "border-bad"}`}>
-                          <span className="label block">Client note · {d.reviewed_at ? ago(d.reviewed_at) : ""}</span>
-                          {d.review_note}
-                        </p>
-                      )}
-                      {d.status === "in_review" && <ReviewForm id={d.id} asAdmin={admin} />}
-                      {admin && (
-                        <form action={deleteDeliverable} className="mt-2 text-right">
-                          <input type="hidden" name="id" value={d.id} />
-                          <ConfirmButton message={`Delete ${d.title} v${d.version}?`}>Delete</ConfirmButton>
-                        </form>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Section>
+          </Link>
+        ))}
+      </nav>
 
-          <Section title="Messages">
-            {messages.length === 0 ? (
-              <Empty>No messages yet.</Empty>
-            ) : (
-              <ul className="space-y-4">
-                {messages.map((m) => {
-                  const mine = m.user_id === user.id;
-                  return (
-                    <li key={m.id} className={`flex ${mine ? "justify-end" : ""}`}>
-                      <div className={`max-w-[85%] border-2 border-ink px-3 py-2 ${mine ? "bg-ink text-paper" : "bg-paper"}`}>
-                        <p className={`label mb-1 ${mine ? "!text-paper/60" : ""}`}>
-                          {m.author_name} {m.author_role === "admin" && "· studio"} · {ago(m.created_at)}
-                        </p>
-                        <p className="whitespace-pre-line text-sm">{m.body}</p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <form action={postMessage} className="mt-5 flex flex-col gap-2 border-t-2 border-line pt-4 sm:flex-row">
-              <input type="hidden" name="project_id" value={p.id} />
-              <textarea name="body" required rows={2} className="input flex-1 !min-h-0" placeholder={admin ? "Message the client…" : "Message the team…"} />
-              <Submit className="btn btn-ink self-end" pendingText="Sending…">Send</Submit>
-            </form>
-          </Section>
-        </div>
-
-        {/* ---------- side column ---------- */}
-        <div className="space-y-8">
-          <Section title="Milestones" aside={<span className="font-mono text-xs">{p.milestones_done}/{p.milestones_total}</span>}>
-            {milestones.length === 0 ? (
-              <Empty>No milestones yet.</Empty>
-            ) : (
-              <ol className="relative space-y-0">
-                {milestones.map((m, i) => {
-                  const current = !m.done && m.id === nextMilestone?.id;
-                  return (
-                    <li key={m.id} className="relative flex gap-3 pb-4 last:pb-0">
-                      {i < milestones.length - 1 && <span className="absolute left-[11px] top-6 h-[calc(100%-1.25rem)] w-0.5 bg-ink" aria-hidden />}
-                      {admin ? (
-                        <form action={toggleMilestone}>
-                          <input type="hidden" name="id" value={m.id} />
-                          <button
-                            title={m.done ? "Mark not done" : "Mark done"}
-                            className={`relative grid size-6 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : current ? "bg-signal text-white" : "bg-card"} hover:outline-2 hover:outline-signal`}
-                          >
-                            {m.done ? "✓" : ""}
-                          </button>
-                        </form>
-                      ) : (
-                        <span className={`relative grid size-6 shrink-0 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : current ? "bg-signal text-white" : "bg-card"}`}>
-                          {m.done ? "✓" : ""}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-sm font-semibold ${m.done ? "text-muted line-through" : ""}`}>{m.title}</p>
-                        <p className="label">{m.due_date ? `Due ${day(m.due_date)}` : "No date"}{current && " · current"}</p>
-                      </div>
-                      {admin && (
-                        <form action={deleteMilestone}>
-                          <input type="hidden" name="id" value={m.id} />
-                          <ConfirmButton message={`Delete milestone "${m.title}"?`} className="text-xs text-muted hover:text-bad">✕</ConfirmButton>
-                        </form>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-            {admin && (
-              <form action={addMilestone} className="mt-4 grid gap-2 border-t-2 border-line pt-4">
-                <input type="hidden" name="project_id" value={p.id} />
-                <input name="title" required className="input text-sm" placeholder="New milestone" />
-                <div className="flex gap-2">
-                  <input name="due_date" type="date" className="input text-sm" />
-                  <Submit className="btn btn-sm" pendingText="…">Add</Submit>
-                </div>
-              </form>
-            )}
-          </Section>
-
-          <Section title="Invoices">
-            {invoices.length === 0 ? (
-              <Empty>No invoices yet.</Empty>
-            ) : (
-              <ul className="divide-y-2 divide-line">
-                {invoices.map((inv) => (
-                  <li key={inv.id} className="py-3 first:pt-0 last:pb-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <Link href={`/invoices/${inv.id}`} className="font-semibold hover:text-signal">{inv.title}</Link>
-                        <p className="label">{invoiceCode(inv.id, inv.created_at)} · {inv.status === "paid" ? `paid ${day(inv.paid_at)}` : inv.due_date ? `due ${day(inv.due_date)}` : "no due date"}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-mono font-bold">{money(inv.amount_cents)}</p>
-                        <Badge tone={invoiceStatus[inv.status].tone}>{invoiceStatus[inv.status].label}</Badge>
-                      </div>
-                    </div>
-                    {admin && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {inv.status !== "sent" && (
-                          <form action={setInvoiceStatus}>
-                            <input type="hidden" name="id" value={inv.id} />
-                            <input type="hidden" name="status" value="sent" />
-                            <button className="btn btn-sm">{inv.status === "paid" ? "Mark unpaid" : "Send"}</button>
-                          </form>
-                        )}
-                        {inv.status !== "paid" && (
-                          <form action={setInvoiceStatus}>
-                            <input type="hidden" name="id" value={inv.id} />
-                            <input type="hidden" name="status" value="paid" />
-                            <button className="btn btn-sm btn-signal">Mark paid</button>
-                          </form>
-                        )}
-                        <form action={deleteInvoice}>
-                          <input type="hidden" name="id" value={inv.id} />
-                          <ConfirmButton message={`Delete invoice "${inv.title}"?`}>Delete</ConfirmButton>
-                        </form>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {admin && (
-              <details className="mt-4 border-t-2 border-line pt-4">
-                <summary className="cursor-pointer text-sm font-bold">+ New invoice</summary>
-                <form action={createInvoice} className="mt-3 grid gap-2">
-                  <input type="hidden" name="project_id" value={p.id} />
-                  <input name="title" required className="input text-sm" placeholder="e.g. Deposit (50%)" />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input name="amount" required inputMode="decimal" className="input text-sm" placeholder="Amount, e.g. 2500" />
-                    <input name="due_date" type="date" className="input text-sm" />
-                  </div>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="send" defaultChecked className="size-4 accent-[var(--signal)]" /> Send to client now
-                  </label>
-                  <div><Submit className="btn btn-sm btn-signal">Create invoice</Submit></div>
-                </form>
-              </details>
-            )}
-          </Section>
-
-          <Section title="Activity">
-            {activity.length === 0 ? (
-              <Empty>No activity yet.</Empty>
-            ) : (
-              <ul className="space-y-3">
-                {activity.map((a, i) => (
-                  <li key={a.id} className="flex gap-3 text-sm">
-                    <span className={`mt-1.5 size-2 shrink-0 ${i === 0 ? "bg-signal" : "bg-ink"}`} />
-                    <div>
-                      <p>{a.message}</p>
-                      <p className="label">{a.actor_name ?? "System"} · {ago(a.created_at)}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-
-          {admin && <AdminSettings project={p} />}
-        </div>
+      <div className="pt-8">
+        {tab === "overview" && <OverviewTab project={p} user={user} milestones={milestones} invoices={invoices} base={base} />}
+        {tab === "deliverables" && <DeliverablesTab project={p} admin={admin} limit={deliverableLimit} more={(n) => showMore("deliverables", n)} />}
+        {tab === "messages" && <MessagesTab project={p} user={user} limit={messageLimit} more={(n) => showMore("messages", n)} />}
+        {tab === "invoices" && <InvoicesTab project={p} admin={admin} invoices={invoices} />}
+        {tab === "settings" && admin && <AdminSettings project={p} />}
       </div>
     </div>
   );
 }
 
-function AdminSettings({ project: p }: { project: ProjectRow }) {
-  const clients = listClients();
+/* ---------------------------------------------------------------- overview */
+
+function OverviewTab({
+  project: p,
+  user,
+  milestones,
+  invoices,
+  base,
+}: {
+  project: ProjectRow;
+  user: User;
+  milestones: Milestone[];
+  invoices: Invoice[];
+  base: string;
+}) {
+  const admin = user.role === "admin";
+  const activity = activityOf(p.id);
+  const latest = messagesOf(p.id, 3).rows;
+  const due = invoices.filter((i) => i.status === "sent");
+  const current = milestones.find((m) => !m.done);
+
   return (
-    <Section title="Project settings">
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="space-y-10">
+        {!admin && (p.awaiting_review > 0 || due.length > 0) && (
+          <section className="border-2 border-ink bg-card p-5 shadow-[5px_5px_0_var(--signal)]">
+            <h2 className="font-bold">Needs you</h2>
+            <ul className="mt-3 space-y-3 text-sm">
+              {p.awaiting_review > 0 && (
+                <li className="flex flex-wrap items-center justify-between gap-3">
+                  <span>{p.awaiting_review} deliverable{p.awaiting_review > 1 ? "s are" : " is"} waiting for your review.</span>
+                  <Link href={`${base}?tab=deliverables`} scroll={false} className="btn btn-signal btn-sm">Review</Link>
+                </li>
+              )}
+              {due.map((i) => (
+                <li key={i.id} className="flex flex-wrap items-center justify-between gap-3">
+                  <span>
+                    {i.title}: <span className="font-mono font-bold">{money(i.amount_cents)}</span>
+                    {i.due_date ? `, due ${day(i.due_date)}` : ""}
+                  </span>
+                  <Link href={`/invoices/${i.id}`} className="btn btn-ink btn-sm">Pay invoice</Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <Section title="Milestones" aside={<span className="font-mono text-xs">{p.milestones_done}/{p.milestones_total}</span>}>
+          {milestones.length === 0 ? (
+            <Empty>{admin ? "No milestones yet. Add the first one below." : "No milestones yet."}</Empty>
+          ) : (
+            <ol>
+              {milestones.map((m, i) => {
+                const isCurrent = m.id === current?.id;
+                return (
+                  <li key={m.id} className="relative flex gap-3 pb-4 last:pb-0">
+                    {i < milestones.length - 1 && <span className={`absolute left-[11px] top-6 h-[calc(100%-1.25rem)] w-0.5 ${m.done ? "bg-ink" : "bg-line"}`} aria-hidden />}
+                    {admin ? (
+                      <form action={toggleMilestone}>
+                        <input type="hidden" name="id" value={m.id} />
+                        <button
+                          title={m.done ? "Mark not done" : "Mark done"}
+                          aria-label={`${m.done ? "Mark not done" : "Mark done"}: ${m.title}`}
+                          className={`relative grid size-6 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : isCurrent ? "bg-signal text-white" : "bg-card"} hover:outline-2 hover:outline-signal`}
+                        >
+                          {m.done ? "✓" : ""}
+                        </button>
+                      </form>
+                    ) : (
+                      <span className={`relative grid size-6 shrink-0 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : isCurrent ? "bg-signal text-white" : "bg-card"}`} aria-hidden>
+                        {m.done ? "✓" : ""}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm font-semibold ${m.done ? "text-muted" : ""}`}>
+                        {m.title}
+                        {isCurrent && <span className="ml-2 text-xs font-bold text-signal">In progress</span>}
+                      </p>
+                      <p className="text-xs text-muted">{m.done ? "Done" : m.due_date ? `Due ${day(m.due_date)}` : "No date yet"}</p>
+                    </div>
+                    {admin && (
+                      <form action={deleteMilestone}>
+                        <input type="hidden" name="id" value={m.id} />
+                        <ConfirmButton message={`Delete milestone "${m.title}"?`} className="text-xs text-muted hover:text-bad">Remove</ConfirmButton>
+                      </form>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {admin && (
+            <form action={addMilestone} className="mt-4 flex flex-wrap gap-2 border-t-2 border-line pt-4">
+              <input type="hidden" name="project_id" value={p.id} />
+              <input name="title" required className="input min-w-48 flex-1 text-sm" placeholder="New milestone" aria-label="New milestone" />
+              <input name="due_date" type="date" className="input w-auto text-sm" aria-label="Due date" />
+              <Submit className="btn btn-sm" pendingText="Adding…">Add milestone</Submit>
+            </form>
+          )}
+        </Section>
+
+        <Section
+          title="Latest messages"
+          aside={<Link href={`${base}?tab=messages`} scroll={false} className="text-sm font-semibold underline underline-offset-2 hover:text-signal">All messages</Link>}
+        >
+          {latest.length === 0 ? (
+            <Empty>No messages yet. <Link href={`${base}?tab=messages`} scroll={false} className="underline">Start the conversation</Link>.</Empty>
+          ) : (
+            <ul className="space-y-3">
+              {latest.map((m) => (
+                <li key={m.id} className="text-sm">
+                  <p><span className="font-semibold">{m.author_name}</span> <span className="text-muted">{ago(m.created_at)}</span></p>
+                  <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-ink-2">{m.body}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+
+      <aside className="space-y-10">
+        <Section title="Details">
+          <dl className="space-y-3 text-sm">
+            {[
+              ["Client", p.client_company ? `${p.client_company} (${p.client_name})` : p.client_name],
+              ["Started", day(p.start_date)],
+              ["Target ship date", day(p.due_date)],
+              ...(admin ? [["Budget", money(p.budget_cents)]] : []),
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-4">
+                <dt className="text-muted">{k}</dt>
+                <dd className="text-right font-semibold">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+        <Section title="Activity">
+          {activity.length === 0 ? (
+            <Empty>No activity yet.</Empty>
+          ) : (
+            <ol className="border-l-2 border-ink">
+              {activity.map((a, i) => (
+                <li key={a.id} className="relative pb-4 pl-5 text-sm last:pb-0">
+                  <span className={`absolute -left-[5px] top-1.5 size-2 ${i === 0 ? "bg-signal" : "bg-ink"}`} aria-hidden />
+                  <p>{a.message}</p>
+                  <p className="mt-0.5 text-xs text-muted">{a.actor_name ?? "System"}, {ago(a.created_at)}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Section>
+      </aside>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- deliverables */
+
+function DeliverablesTab({ project: p, admin, limit, more }: { project: ProjectRow; admin: boolean; limit: number; more: (n: number) => string }) {
+  const { rows: deliverables, total } = deliverablesOf(p.id, limit);
+  return (
+    <div id="deliverables" className="max-w-3xl scroll-mt-20">
+      {admin && (
+        <details className="mb-6 border-2 border-ink bg-paper-2" open={deliverables.length === 0}>
+          <summary className="cursor-pointer px-4 py-3 font-bold">Ship a deliverable</summary>
+          <form action={shipDeliverable} className="grid gap-3 border-t-2 border-ink p-4">
+            <input type="hidden" name="project_id" value={p.id} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="field">
+                <span className="text-sm font-semibold">Title</span>
+                <input name="title" required className="input" list="deliverable-titles" placeholder="e.g. Staging build" />
+                <span className="text-xs text-muted">Reuse a title to ship a new version of it.</span>
+                <datalist id="deliverable-titles">
+                  {deliverableTitles(p.id).map((t) => <option key={t} value={t} />)}
+                </datalist>
+              </label>
+              <label className="field">
+                <span className="text-sm font-semibold">Link</span>
+                <input name="url" type="url" className="input" placeholder="https://" />
+              </label>
+            </div>
+            <label className="field">
+              <span className="text-sm font-semibold">Notes for the client</span>
+              <textarea name="notes" rows={3} className="input" placeholder="What changed, what to look at, how to test." />
+            </label>
+            <div><Submit pendingText="Shipping…">Ship to client</Submit></div>
+          </form>
+        </details>
+      )}
+      {deliverables.length === 0 ? (
+        <Empty>{admin ? "Nothing shipped yet." : "Nothing to review yet. When the studio ships something for you to check, it appears here."}</Empty>
+      ) : (
+        <ul className="space-y-4">
+          {deliverables.map((d) => {
+            const ds = deliverableStatus[d.status];
+            return (
+              <li key={d.id} id={`deliverable-${d.id}`} className={`scroll-mt-20 border-2 bg-card p-5 ${d.status === "in_review" ? "border-signal shadow-[4px_4px_0_var(--signal)]" : "border-ink"}`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-bold">
+                      {d.title} <span className="font-mono text-xs font-normal text-muted">v{d.version}</span>
+                    </p>
+                    <p className="text-xs text-muted">Shipped {ago(d.created_at)}</p>
+                  </div>
+                  <Badge tone={ds.tone}>{ds.label}</Badge>
+                </div>
+                {d.notes && <p className="mt-3 whitespace-pre-line text-sm text-ink-2">{d.notes}</p>}
+                {d.url && (
+                  <a href={d.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm mt-4 max-w-full">
+                    <span className="truncate">Open {d.title}</span> ↗
+                  </a>
+                )}
+                {d.review_note && (
+                  <div className={`mt-4 border-l-4 pl-3 text-sm ${d.status === "approved" ? "border-good" : "border-bad"}`}>
+                    <p className="text-xs text-muted">{admin ? "Client's note" : "Your note"}{d.reviewed_at ? `, ${ago(d.reviewed_at)}` : ""}</p>
+                    <p className="mt-0.5">{d.review_note}</p>
+                  </div>
+                )}
+                {d.status === "in_review" && <ReviewForm id={d.id} asAdmin={admin} />}
+                {admin && (
+                  <form action={deleteDeliverable} className="mt-3 text-right">
+                    <input type="hidden" name="id" value={d.id} />
+                    <ConfirmButton message={`Delete ${d.title} v${d.version}?`}>Delete</ConfirmButton>
+                  </form>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {total > deliverables.length && (
+        <p className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t-2 border-line pt-3 text-sm text-muted">
+          Showing the latest {deliverables.length} of {total.toLocaleString("en-US")} deliverables.
+          <Link href={more(limit + DELIVERABLES_STEP)} scroll={false} className="btn btn-sm">
+            Show {Math.min(DELIVERABLES_STEP, total - deliverables.length)} older
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- messages */
+
+function MessagesTab({ project: p, user, limit, more }: { project: ProjectRow; user: User; limit: number; more: (n: number) => string }) {
+  const admin = user.role === "admin";
+  const { rows: messages, total } = messagesOf(p.id, limit);
+  return (
+    <div id="messages" className="max-w-3xl scroll-mt-20">
+      {total > messages.length && (
+        <p className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b-2 border-line pb-3 text-sm text-muted">
+          Showing the latest {messages.length} of {total.toLocaleString("en-US")} messages.
+          <Link href={more(limit + MESSAGES_STEP)} scroll={false} className="btn btn-sm">
+            Show {Math.min(MESSAGES_STEP, total - messages.length)} older
+          </Link>
+        </p>
+      )}
+      {messages.length === 0 ? (
+        <Empty>{admin ? "No messages yet." : "No messages yet. Ask the team anything about the project here; they get an email."}</Empty>
+      ) : (
+        <ul className="space-y-4">
+          {messages.map((m) => {
+            const mine = m.user_id === user.id;
+            return (
+              <li key={m.id} className={`flex ${mine ? "justify-end" : ""}`}>
+                <div className={`max-w-[85%] border-2 border-ink px-4 py-3 ${mine ? "bg-ink text-paper" : "bg-card"}`}>
+                  <p className={`mb-1 text-xs ${mine ? "text-paper/60" : "text-muted"}`}>
+                    <span className="font-semibold">{mine ? "You" : m.author_name}</span>
+                    {!mine && m.author_role === "admin" && " (studio)"}, {ago(m.created_at)}
+                  </p>
+                  <p className="whitespace-pre-line text-sm">{m.body}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form action={postMessage} className="mt-6 flex flex-col gap-2 border-t-2 border-line pt-5 sm:flex-row">
+        <input type="hidden" name="project_id" value={p.id} />
+        <textarea name="body" required rows={2} className="input flex-1 !min-h-0" aria-label="Message" placeholder={admin ? "Message the client…" : "Message the team…"} />
+        <Submit className="btn btn-ink self-end" pendingText="Sending…">Send message</Submit>
+      </form>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- invoices */
+
+function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; admin: boolean; invoices: Invoice[] }) {
+  const paid = invoices.filter((i) => i.status === "paid").reduce((n, i) => n + i.amount_cents, 0);
+  const open = invoices.filter((i) => i.status === "sent").reduce((n, i) => n + i.amount_cents, 0);
+  return (
+    <div className="max-w-3xl">
+      {invoices.length > 0 && (
+        <p className="mb-5 text-sm text-ink-2">
+          <span className="font-mono font-bold text-ink">{money(paid)}</span> paid
+          {open > 0 && <>, <span className="font-mono font-bold text-signal">{money(open)}</span> to pay</>}.
+        </p>
+      )}
+      {invoices.length === 0 ? (
+        <Empty>No invoices for this project yet.</Empty>
+      ) : (
+        <ul className="divide-y-2 divide-line border-2 border-ink bg-card">
+          {invoices.map((inv) => (
+            <li key={inv.id} className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <Link href={`/invoices/${inv.id}`} className="font-semibold hover:text-signal">{inv.title}</Link>
+                  <p className="text-xs text-muted">
+                    {invoiceCode(inv.id, inv.created_at)}, {inv.status === "paid" ? `paid ${day(inv.paid_at)}` : inv.due_date ? `due ${day(inv.due_date)}` : "no due date"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono font-bold">{money(inv.amount_cents)}</span>
+                  <Badge tone={invoiceStatus[inv.status].tone}>{invoiceStatus[inv.status].label}</Badge>
+                  {!admin && inv.status === "sent" && <Link href={`/invoices/${inv.id}`} className="btn btn-ink btn-sm">Pay invoice</Link>}
+                </div>
+              </div>
+              {admin && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {inv.status !== "sent" && (
+                    <form action={setInvoiceStatus}>
+                      <input type="hidden" name="id" value={inv.id} />
+                      <input type="hidden" name="status" value="sent" />
+                      <button className="btn btn-sm">{inv.status === "paid" ? "Mark unpaid" : "Send"}</button>
+                    </form>
+                  )}
+                  {inv.status !== "paid" && (
+                    <form action={setInvoiceStatus}>
+                      <input type="hidden" name="id" value={inv.id} />
+                      <input type="hidden" name="status" value="paid" />
+                      <button className="btn btn-sm btn-signal">Mark paid</button>
+                    </form>
+                  )}
+                  <form action={deleteInvoice}>
+                    <input type="hidden" name="id" value={inv.id} />
+                    <ConfirmButton message={`Delete invoice "${inv.title}"?`}>Delete</ConfirmButton>
+                  </form>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {admin && (
+        <details className="mt-6 border-2 border-ink bg-paper-2">
+          <summary className="cursor-pointer px-4 py-3 font-bold">New invoice</summary>
+          <form action={createInvoice} className="grid gap-3 border-t-2 border-ink p-4">
+            <input type="hidden" name="project_id" value={p.id} />
+            <label className="field">
+              <span className="text-sm font-semibold">Title</span>
+              <input name="title" required className="input text-sm" placeholder="e.g. Deposit (50%)" />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="field">
+                <span className="text-sm font-semibold">Amount</span>
+                <input name="amount" required inputMode="decimal" className="input text-sm" placeholder="2500" />
+              </label>
+              <label className="field">
+                <span className="text-sm font-semibold">Due date</span>
+                <input name="due_date" type="date" className="input text-sm" />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="send" defaultChecked className="size-4 accent-[var(--signal)]" /> Send to client now
+            </label>
+            <div><Submit className="btn btn-sm btn-signal">Create invoice</Submit></div>
+          </form>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- settings (studio only) */
+
+function AdminSettings({ project: p }: { project: ProjectRow }) {
+  const clients = clientOptions();
+  return (
+    <Section title="Project settings" className="max-w-2xl">
       <form key={p.updated_at} action={updateProject} className="grid gap-3">
         <input type="hidden" name="id" value={p.id} />
         <label className="field">

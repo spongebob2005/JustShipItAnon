@@ -3,13 +3,23 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { appUrl, paymentsEnabled } from "@/lib/config";
-import { run } from "@/lib/db";
+import { get, run } from "@/lib/db";
 import { invoiceFor } from "@/lib/queries";
-import { dodo } from "@/lib/payments";
+import { dodo, settlePayment } from "@/lib/payments";
+import type { Invoice } from "@/lib/types";
+
+/** An open checkout is reused for this long; after that a fresh one is opened (the old one may have expired). */
+const REUSE_CHECKOUT_MS = 60 * 60_000;
+
+/** One "Pay" click per invoice at a time, so two quick clicks can't open two checkouts. */
+const inFlight = new Map<number, Promise<string>>();
 
 /**
- * Client clicks "Pay": open a Dodo Payments checkout for exactly this invoice and send them there.
+ * Client clicks "Pay": send them to a Dodo Payments checkout for exactly this invoice.
  * Uses one "pay what you want" product (DODO_PAYMENTS_PRODUCT_ID) with the invoice amount fixed per session.
+ *
+ * To avoid charging twice, an existing checkout is checked first: if it already has a payment the client
+ * goes to the invoice page (paid or processing); if it's still open and recent, they go back to it.
  */
 export async function payInvoice(formData: FormData) {
   const user = await requireUser("client");
@@ -19,16 +29,50 @@ export async function payInvoice(formData: FormData) {
   const inv = invoiceFor(user, Number(formData.get("id")));
   if (inv.status !== "sent") redirect(`/invoices/${inv.id}`);
 
+  let pending = inFlight.get(inv.id);
+  if (!pending) {
+    pending = checkoutTarget(inv.id).finally(() => inFlight.delete(inv.id));
+    inFlight.set(inv.id, pending);
+  }
+  redirect(await pending);
+}
+
+/** Where the "Pay" click should go: the invoice page, the open checkout, or a new one. */
+async function checkoutTarget(invoiceId: number): Promise<string> {
+  const inv = get<Invoice & { client_email: string; client_name: string }>(
+    `SELECT i.*, u.email AS client_email, u.name AS client_name
+       FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id WHERE i.id = ?`,
+    invoiceId,
+  )!;
+  const invoicePage = `/invoices/${inv.id}`;
+  if (inv.status !== "sent") return invoicePage;
+
+  if (inv.checkout_session_id) {
+    const session = await dodo().checkoutSessions.retrieve(inv.checkout_session_id).catch(() => null);
+    const payment = session?.payment_id ? await dodo().payments.retrieve(session.payment_id) : null;
+    // Paid, or the bank is still confirming: never open a second checkout on top of it.
+    if (payment && (payment.status === "succeeded" || payment.status === "processing")) {
+      await settlePayment(payment);
+      return `${invoicePage}?checkout=return`;
+    }
+    // No payment yet, or one the client can retry (declined card, 3-D Secure…): send them back to the same checkout.
+    if (session && inv.checkout_url && inv.checkout_created_at && Date.now() - inv.checkout_created_at < REUSE_CHECKOUT_MS) {
+      return inv.checkout_url;
+    }
+  }
+
   const base = await appUrl();
   const session = await dodo().checkoutSessions.create({
     product_cart: [{ product_id: process.env.DODO_PAYMENTS_PRODUCT_ID!, quantity: 1, amount: inv.amount_cents }],
-    customer: { email: user.email, name: user.name },
+    customer: { email: inv.client_email, name: inv.client_name },
     metadata: { invoice_id: String(inv.id) },
-    return_url: `${base}/invoices/${inv.id}?checkout=return`,
-    cancel_url: `${base}/invoices/${inv.id}?cancelled=1`,
+    return_url: `${base}${invoicePage}?checkout=return`,
+    cancel_url: `${base}${invoicePage}?cancelled=1`,
   });
-
-  run("UPDATE invoices SET checkout_session_id = ? WHERE id = ?", session.session_id, inv.id);
   if (!session.checkout_url) throw new Error("Dodo Payments did not return a checkout URL.");
-  redirect(session.checkout_url);
+  run(
+    "UPDATE invoices SET checkout_session_id = ?, checkout_url = ?, checkout_created_at = ? WHERE id = ?",
+    session.session_id, session.checkout_url, Date.now(), inv.id,
+  );
+  return session.checkout_url;
 }

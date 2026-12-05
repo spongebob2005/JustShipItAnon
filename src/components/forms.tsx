@@ -27,7 +27,7 @@ export function SecretReveal({ state, label = "Temporary password" }: { state: F
   return (
     <div className="border-2 border-ink bg-paper-2 p-3 text-sm">
       <p className="font-semibold">{state.message}</p>
-      <p className="label mt-2">{label} (shown once, send it to them privately)</p>
+      <p className="label mt-2">{label} (shown once; send it to them privately. They&apos;ll choose their own at first login)</p>
       <div className="mt-1 flex items-center gap-2">
         <code className="flex-1 border-2 border-ink bg-card px-2 py-1 font-mono">{state.secret}</code>
         <button

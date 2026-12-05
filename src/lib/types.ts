@@ -7,6 +7,12 @@ export type User = {
   company: string | null;
   role: Role;
   created_at: number;
+  /** 1 while the user is on a generated password they must replace. */
+  must_change_password?: number;
+  /** Google account email, once they've signed in with Google. */
+  google_email?: string | null;
+  /** 0 for accounts that only sign in with Google (no password set yet). */
+  has_password?: number;
 };
 
 export const PROJECT_STATUSES = ["intake", "building", "review", "shipped", "paused"] as const;
@@ -80,6 +86,9 @@ export type Invoice = {
   created_at: number;
   /** Latest Dodo Payments checkout session opened for this invoice. */
   checkout_session_id: string | null;
+  /** That session's checkout page and when it was opened, so a second "Pay" click reuses it. */
+  checkout_url: string | null;
+  checkout_created_at: number | null;
   /** Dodo payment id once paid online. */
   payment_id: string | null;
   /** "online" when paid through Dodo Payments, "manual" when the studio marked it paid. */

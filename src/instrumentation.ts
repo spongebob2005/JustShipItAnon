@@ -1,10 +1,28 @@
-/** Runs once when the server starts. Refuse to serve in production without a fixed public URL. */
+/** Runs once when the server starts. Refuses to serve in production when a setting would make it unsafe. */
 export function register() {
   if (process.env.NODE_ENV !== "production" || process.env.NEXT_PHASE === "phase-production-build") return;
   if (!process.env.APP_URL?.trim()) {
     throw new Error(
       "APP_URL must be set in production (e.g. https://portal.yourstudio.com). " +
         "Links in emails and payment return URLs are built from it; without it they'd come from the request's Host header, which anyone can spoof.",
+    );
+  }
+
+  // Payments on, but against Dodo's test environment: a client could "pay" a real invoice with a
+  // test card and it would be marked paid with no money received. Opt in explicitly for staging.
+  const paymentsOn = Boolean(process.env.DODO_PAYMENTS_API_KEY && process.env.DODO_PAYMENTS_PRODUCT_ID);
+  const live = process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode";
+  if (paymentsOn && !live && process.env.DODO_PAYMENTS_ALLOW_TEST_MODE !== "1") {
+    throw new Error(
+      "Online payments are set up in Dodo test mode on a production server, so test cards would mark real invoices paid. " +
+        "Set DODO_PAYMENTS_ENVIRONMENT=live_mode with live keys, or DODO_PAYMENTS_ALLOW_TEST_MODE=1 if this is a staging server.",
+    );
+  }
+
+  if (!process.env.TRUSTED_PROXY_HOPS) {
+    console.warn(
+      "[security] TRUSTED_PROXY_HOPS is not set, so visitor IPs are treated as unknown and per-IP rate limits are off " +
+        "(per-account and per-email limits still apply). Behind a reverse proxy, set it to the number of proxies, usually 1.",
     );
   }
 }

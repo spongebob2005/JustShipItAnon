@@ -5,14 +5,14 @@ import { Submit } from "@/components/forms";
 import { Empty, PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { projectStatus } from "@/lib/format";
-import { listClients } from "@/lib/queries";
+import { clientOptions } from "@/lib/queries";
 import { PROJECT_STATUSES } from "@/lib/types";
 
 export const metadata: Metadata = { title: "New project" };
 
 export default async function NewProjectPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
   await requireUser("admin");
-  const clients = listClients();
+  const clients = clientOptions();
   const { client } = await searchParams;
 
   return (

@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
 import { InvoiceTable } from "@/components/invoice-table";
+import { ListFilters, Pager } from "@/components/list-controls";
 import { PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { money } from "@/lib/format";
-import { invoicesFor } from "@/lib/queries";
+import { invoiceStatus, money } from "@/lib/format";
+import { pageQuery, type SearchParams } from "@/lib/paging";
+import { invoicesPage, invoiceTotals } from "@/lib/queries";
+import { INVOICE_STATUSES } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Invoices" };
 
-export default async function AdminInvoicesPage() {
-  const user = await requireUser("admin");
-  const invoices = invoicesFor(user);
-  const sum = (s: string) => invoices.filter((i) => i.status === s).reduce((a, i) => a + i.amount_cents, 0);
+export default async function AdminInvoicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  await requireUser("admin");
+  const query = pageQuery(await searchParams, 50);
+  const invoices = invoicesPage(query);
+  const totals = invoiceTotals();
+  const sum = (s: keyof typeof totals) => totals[s];
 
   return (
     <>
@@ -21,7 +26,14 @@ export default async function AdminInvoicesPage() {
         <Stat label="Drafts" value={money(sum("draft"))} hint="not visible to clients" />
       </div>
       <p className="mb-3 text-sm text-muted">Create invoices from a project page.</p>
-      <InvoiceTable invoices={invoices} admin />
+      <ListFilters
+        path="/admin/invoices"
+        query={query}
+        placeholder="Search invoices, projects or clients"
+        statuses={INVOICE_STATUSES.map((s) => ({ value: s, label: invoiceStatus[s].label }))}
+      />
+      <InvoiceTable invoices={invoices.rows} admin />
+      <Pager path="/admin/invoices" page={invoices} query={query} />
     </>
   );
 }

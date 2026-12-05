@@ -160,6 +160,28 @@ export async function notifyInvoicePaid(invoiceId: number, via: "online" | "manu
   queueEmails(messages);
 }
 
+/** The client paid an invoice that was already paid: tell the studio so they refund it. */
+export async function notifyDuplicatePayment(invoiceId: number, paymentId: string, amountCents: number) {
+  const inv = invoiceInfo(invoiceId);
+  if (!inv) return;
+  const base = await appUrl();
+  const code = invoiceCode(inv.id, inv.created_at);
+  queueEmails(
+    studioRecipients().map((to) =>
+      renderEmail({
+        to,
+        subject: `Refund needed: ${code} was paid twice`,
+        heading: `${code} was paid twice`,
+        paragraphs: [
+          `${inv.client_company ?? inv.client_name} made a second payment of ${money(amountCents)} for ${inv.title} (${inv.name}), which was already paid.`,
+          `Refund Dodo payment ${paymentId} from the Dodo Payments dashboard.`,
+        ],
+        cta: { label: "Open the project", url: `${base}/admin/projects/${inv.project_id}` },
+      }),
+    ),
+  );
+}
+
 /* ---------------- leads ---------------- */
 
 export async function notifyNewLead(leadId: number) {

@@ -8,8 +8,14 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: projectFor(user, Number((await params).id)).name };
 }
 
-export default async function ClientProjectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ClientProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string; messages?: string; deliverables?: string }>;
+}) {
   const user = await requireUser("client");
   const project = projectFor(user, Number((await params).id));
-  return <ProjectView project={project} user={user} />;
+  return <ProjectView project={project} user={user} shown={await searchParams} />;
 }

@@ -7,7 +7,7 @@ import { FormNote, Submit } from "@/components/forms";
 export function LoginForm({ next }: { next: string }) {
   const [state, action] = useActionState(login, undefined);
   return (
-    <form action={action} className="mt-6 grid gap-4">
+    <form action={action} className="grid gap-4">
       <input type="hidden" name="next" value={next} />
       <label className="field">
         <span className="label">Email</span>
@@ -18,7 +18,7 @@ export function LoginForm({ next }: { next: string }) {
         <input name="password" type="password" required autoComplete="current-password" className="input" />
       </label>
       <FormNote state={state} />
-      <Submit className="btn btn-signal w-full" pendingText="Checking…">Log in →</Submit>
+      <Submit className="btn btn-signal w-full py-3 text-base" pendingText="Signing in…">Sign in</Submit>
     </form>
   );
 }

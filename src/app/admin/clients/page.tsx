@@ -2,24 +2,29 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient, resetClientPassword } from "@/app/actions/clients";
 import { StatefulForm, Submit } from "@/components/forms";
+import { ListFilters, Pager } from "@/components/list-controls";
 import { Empty, PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { day } from "@/lib/format";
-import { listClients } from "@/lib/queries";
+import { pageQuery, type SearchParams } from "@/lib/paging";
+import { clientsPage } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Clients" };
 
-export default async function ClientsPage() {
+export default async function ClientsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser("admin");
-  const clients = listClients();
+  const query = pageQuery(await searchParams, 50);
+  const page = clientsPage(query);
+  const clients = page.rows;
 
   return (
     <>
-      <PageHeader kicker={`${clients.length} accounts`} title="Clients" />
+      <PageHeader kicker={query.q ? `${page.total} matching accounts` : `${page.total} accounts`} title="Clients" />
       <div className="grid gap-8 lg:grid-cols-[1.8fr_1fr]">
         <div>
+          <ListFilters path="/admin/clients" query={query} placeholder="Search names, emails or companies" />
           {clients.length === 0 ? (
-            <Empty>No clients yet. Create one, or convert a lead.</Empty>
+            <Empty>{query.q ? "No clients match." : "No clients yet. Create one, or convert a lead."}</Empty>
           ) : (
             <div className="card overflow-x-auto">
               <table className="table min-w-[640px]">
@@ -53,6 +58,7 @@ export default async function ClientsPage() {
               </table>
             </div>
           )}
+          <Pager path="/admin/clients" page={page} query={query} />
         </div>
         <Section title="New client account">
           <StatefulForm action={createClient} submit={<Submit pendingText="Creating…">Create account</Submit>}>

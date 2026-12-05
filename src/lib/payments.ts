@@ -2,7 +2,7 @@ import DodoPayments from "dodopayments";
 import type { Payment } from "dodopayments/resources/payments";
 import { currency } from "./config";
 import { get, run, tx } from "./db";
-import { notifyInvoicePaid } from "./notify";
+import { notifyDuplicatePayment, notifyInvoicePaid } from "./notify";
 import { logActivity } from "./queries";
 import type { Invoice } from "./types";
 
@@ -46,14 +46,29 @@ export async function settlePayment(payment: Payment): Promise<"paid" | "pending
   }
   if (payment.status !== "succeeded") return payment.status === "failed" || payment.status === "cancelled" ? "ignored" : "pending";
 
-  const changed = tx(() => {
+  const outcome = tx((): "paid" | "duplicate" | "already" => {
     const { changes } = run(
       "UPDATE invoices SET status = 'paid', paid_at = ?, paid_via = 'online', payment_id = ? WHERE id = ? AND status != 'paid'",
       Date.now(), payment.payment_id, inv.id,
     );
-    if (changes) logActivity(inv.project_id, null, `Invoice paid online: ${inv.title}`);
-    return changes > 0;
+    if (changes) {
+      logActivity(inv.project_id, null, `Invoice paid online: ${inv.title}`);
+      return "paid";
+    }
+    // Already paid. Same payment reported again (webhook + return page): nothing to do.
+    const current = get<{ payment_id: string | null }>("SELECT payment_id FROM invoices WHERE id = ?", inv.id);
+    if (current?.payment_id === payment.payment_id) return "already";
+    // A different payment for an invoice that was already settled (a second checkout, or paid after the
+    // studio marked it paid by hand): the client was charged twice. Flag it once per payment.
+    const note = `Second payment received for ${inv.title} (Dodo payment ${payment.payment_id}): refund it from the Dodo dashboard`;
+    if (get("SELECT 1 AS seen FROM activity WHERE project_id = ? AND message = ?", inv.project_id, note)) return "already";
+    logActivity(inv.project_id, null, note);
+    return "duplicate";
   });
-  if (changed) await notifyInvoicePaid(inv.id, "online");
+  if (outcome === "paid") await notifyInvoicePaid(inv.id, "online");
+  if (outcome === "duplicate") {
+    console.error(`[payments] duplicate payment ${payment.payment_id} for already-paid invoice ${inv.id}; refund needed`);
+    await notifyDuplicatePayment(inv.id, payment.payment_id, payment.total_amount);
+  }
   return "paid";
 }

@@ -1,13 +1,13 @@
 "use server";
 
-import { hash } from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { generatePassword, requireUser } from "@/lib/auth";
 import { get, run, tx } from "@/lib/db";
 import { leadCode } from "@/lib/format";
+import { hashPassword } from "@/lib/password";
 import { notifyNewLead } from "@/lib/notify";
-import { clientIp, hit, type Limit, retryAfter, waitMessage } from "@/lib/rate-limit";
+import { clientIp, hitAll, type Limit, longestWait, waitMessage } from "@/lib/rate-limit";
 import { LEAD_STATUSES, type FormState, type Lead } from "@/lib/types";
 
 const Brief = z.object({
@@ -21,7 +21,13 @@ const Brief = z.object({
 });
 
 const BRIEF_FIELDS = new Set(Object.keys(Brief.shape));
-const BRIEFS_PER_IP: Limit = { limit: 5, windowMs: 60 * 60_000 };
+// Each brief emails the studio, and sends a confirmation to whatever address was typed in.
+const HOUR = 60 * 60_000;
+const BRIEFS_PER_IP: Limit = { limit: 5, windowMs: HOUR };
+// Can't be spoofed: stops the form being used to fill one stranger's inbox with confirmations.
+const BRIEFS_PER_EMAIL: Limit = { limit: 2, windowMs: HOUR };
+// Only when the visitor's IP is unknown (no trusted proxy): a ceiling for the whole form.
+const BRIEFS_IF_NO_IP: Limit = { limit: 30, windowMs: HOUR };
 
 /** Public: the "Start a project" brief form. */
 export async function submitBrief(_: FormState, formData: FormData): Promise<FormState> {
@@ -33,11 +39,14 @@ export async function submitBrief(_: FormState, formData: FormData): Promise<For
   if (!parsed.success) return { error: parsed.error.issues[0].message, fields: raw };
   const d = parsed.data;
 
-  // Each brief emails the studio, so cap how many one visitor can send.
-  const ipKey = `brief:${await clientIp()}`;
-  const wait = retryAfter(ipKey, BRIEFS_PER_IP);
+  const ip = await clientIp();
+  const limits: [string | null, Limit][] = [
+    [`brief:email:${d.email.toLowerCase()}`, BRIEFS_PER_EMAIL],
+    ip ? [`brief:ip:${ip}`, BRIEFS_PER_IP] : ["brief:all", BRIEFS_IF_NO_IP],
+  ];
+  const wait = longestWait(limits);
   if (wait) return { error: waitMessage(wait), fields: raw };
-  hit(ipKey, BRIEFS_PER_IP);
+  hitAll(limits);
 
   const { id } = run(
     "INSERT INTO leads (name, email, company, project_type, budget, timeline, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -66,10 +75,10 @@ export async function convertLead(_: FormState, formData: FormData): Promise<For
   if (get("SELECT id FROM users WHERE email = ?", lead.email)) return { error: `An account for ${lead.email} already exists.` };
 
   const password = generatePassword();
-  const passwordHash = await hash(password, 10);
+  const passwordHash = await hashPassword(password);
   tx(() => {
     const { id } = run(
-      "INSERT INTO users (email, name, company, password_hash, role, created_at) VALUES (?, ?, ?, ?, 'client', ?)",
+      "INSERT INTO users (email, name, company, password_hash, role, created_at, must_change_password) VALUES (?, ?, ?, ?, 'client', ?, 1)",
       lead.email, lead.name, lead.company, passwordHash, Date.now(),
     );
     run("UPDATE leads SET status = 'won', converted_user_id = ? WHERE id = ?", id, lead.id);

@@ -8,6 +8,7 @@ import { get, run, tx } from "@/lib/db";
 import { canAccessProject, logActivity } from "@/lib/queries";
 import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type Invoice, type Milestone } from "@/lib/types";
 import { projectStatus } from "@/lib/format";
+import { hit, type Limit, retryAfter } from "@/lib/rate-limit";
 import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid, notifyInvoiceSent, notifyMessage } from "@/lib/notify";
 
 const optDate = z
@@ -185,14 +186,29 @@ export async function deleteDeliverable(formData: FormData) {
 
 /* ---------------- messages ---------------- */
 
+// Far above what a person types, but stops a script filling the thread (and the database).
+const MESSAGES_PER_USER: Limit = { limit: 40, windowMs: 10 * 60_000 };
+// Each message emails the other side; past this, messages still post but no more emails go out
+// until the window passes, so a burst can't flood anyone's inbox.
+const MESSAGE_EMAILS_PER_THREAD: Limit = { limit: 6, windowMs: 10 * 60_000 };
+
 export async function postMessage(formData: FormData) {
   const user = await requireUser();
   const projectId = Number(formData.get("project_id"));
   if (!canAccessProject(user, projectId)) throw new Error("Not found");
   const body = z.string().trim().min(1).max(5000).parse(formData.get("body"));
+
+  const postKey = `msg:user:${user.id}`;
+  if (retryAfter(postKey, MESSAGES_PER_USER)) throw new Error("You're sending messages too quickly. Wait a few minutes and try again.");
+  hit(postKey, MESSAGES_PER_USER);
+
   run("INSERT INTO messages (project_id, user_id, body, created_at) VALUES (?, ?, ?, ?)", projectId, user.id, body, Date.now());
   run("UPDATE projects SET updated_at = ? WHERE id = ?", Date.now(), projectId);
   refresh(projectId);
+
+  const emailKey = `msg:email:${projectId}:${user.id}`;
+  if (retryAfter(emailKey, MESSAGE_EMAILS_PER_THREAD)) return;
+  hit(emailKey, MESSAGE_EMAILS_PER_THREAD);
   await notifyMessage(projectId, user.role, user.name, body);
 }
 

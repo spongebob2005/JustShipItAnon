@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { ListFilters, Pager } from "@/components/list-controls";
 import { Badge, Empty, PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { emailMode, paymentsEnabled } from "@/lib/config";
 import { all, get } from "@/lib/db";
 import { ago } from "@/lib/format";
+import { likeAny, pageQuery, type SearchParams, toPage } from "@/lib/paging";
 import type { EmailLog } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Outbox" };
@@ -11,9 +13,17 @@ export const metadata: Metadata = { title: "Outbox" };
 const tone = { sent: "good", logged: "info", failed: "bad" } as const;
 const label = { sent: "Sent", logged: "Outbox only", failed: "Failed" } as const;
 
-export default async function OutboxPage() {
+export default async function OutboxPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser("admin");
-  const emails = all<EmailLog>("SELECT * FROM emails ORDER BY created_at DESC, id DESC LIMIT 100");
+  // 25 per page: each row carries a whole email for its preview.
+  const query = pageQuery(await searchParams, 25);
+  const status = Object.hasOwn(tone, query.status) ? query.status : "";
+  const conditions = [status && "status = ?", query.q && "(subject LIKE ? ESCAPE '\\' OR to_email LIKE ? ESCAPE '\\')"].filter(Boolean);
+  const params = [...(status ? [status] : []), ...(query.q ? [likeAny(query.q), likeAny(query.q)] : [])];
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const total = get<{ n: number }>(`SELECT COUNT(*) AS n FROM emails ${where}`, ...params)?.n ?? 0;
+  const emails = all<EmailLog>(`SELECT * FROM emails ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...params, query.limit, query.offset);
+  const page = toPage(emails, total, query);
   const count = (s: string) => get<{ n: number }>("SELECT COUNT(*) AS n FROM emails WHERE status = ?", s)?.n ?? 0;
   const live = emailMode() === "resend";
 
@@ -34,8 +44,14 @@ export default async function OutboxPage() {
         </p>
       )}
 
+      <ListFilters
+        path="/admin/outbox"
+        query={query}
+        placeholder="Search subjects or recipients"
+        statuses={(["sent", "logged", "failed"] as const).map((s) => ({ value: s, label: label[s] }))}
+      />
       {emails.length === 0 ? (
-        <Empty>No emails yet. Ship a deliverable, send an invoice or post a message and it will appear here.</Empty>
+        <Empty>{query.q || status ? "No emails match." : "No emails yet. Ship a deliverable, send an invoice or post a message and it will appear here."}</Empty>
       ) : (
         <ul className="space-y-3">
           {emails.map((e) => (
@@ -57,6 +73,7 @@ export default async function OutboxPage() {
           ))}
         </ul>
       )}
+      <Pager path="/admin/outbox" page={page} query={query} />
     </>
   );
 }

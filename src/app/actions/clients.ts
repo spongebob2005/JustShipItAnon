@@ -1,10 +1,10 @@
 "use server";
 
-import { hash } from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { generatePassword, requireUser } from "@/lib/auth";
+import { endAllSessions, generatePassword, requireUser } from "@/lib/auth";
 import { get, run } from "@/lib/db";
+import { hashPassword } from "@/lib/password";
 import type { FormState } from "@/lib/types";
 
 const NewClient = z.object({
@@ -22,8 +22,8 @@ export async function createClient(_: FormState, formData: FormData): Promise<Fo
 
   const password = generatePassword();
   run(
-    "INSERT INTO users (email, name, company, password_hash, role, created_at) VALUES (?, ?, ?, ?, 'client', ?)",
-    email, name, company || null, await hash(password, 10), Date.now(),
+    "INSERT INTO users (email, name, company, password_hash, role, created_at, must_change_password) VALUES (?, ?, ?, ?, 'client', ?, 1)",
+    email, name, company || null, await hashPassword(password), Date.now(),
   );
   revalidatePath("/admin/clients");
   return { ok: true, message: `Client account created for ${email}.`, secret: password };
@@ -35,7 +35,7 @@ export async function resetClientPassword(_: FormState, formData: FormData): Pro
   const client = get<{ email: string }>("SELECT email FROM users WHERE id = ? AND role = 'client'", id);
   if (!client) return { error: "Client not found." };
   const password = generatePassword();
-  run("UPDATE users SET password_hash = ? WHERE id = ?", await hash(password, 10), id);
-  run("DELETE FROM sessions WHERE user_id = ?", id);
+  run("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?", await hashPassword(password), id);
+  endAllSessions(id);
   return { ok: true, message: `New password for ${client.email}.`, secret: password };
 }

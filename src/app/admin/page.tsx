@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ListFilters, Pager } from "@/components/list-controls";
 import { ProjectTable } from "@/components/project-table";
 import { Empty, PageHeader, Section, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { ago, money } from "@/lib/format";
-import { adminStats, listProjects, recentActivity } from "@/lib/queries";
+import { ago, money, projectStatus } from "@/lib/format";
+import { pageQuery, type SearchParams } from "@/lib/paging";
+import { adminStats, projectsPage, recentActivity } from "@/lib/queries";
+import { PROJECT_STATUSES } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Studio overview" };
 
-export default async function AdminHome() {
+export default async function AdminHome({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser("admin");
   const stats = adminStats();
-  const projects = listProjects(user);
+  const query = pageQuery(await searchParams, 25);
+  const projects = projectsPage(query);
   const activity = recentActivity(user);
 
   return (
@@ -30,8 +34,15 @@ export default async function AdminHome() {
 
       <div className="grid gap-8 xl:grid-cols-[2.2fr_1fr]">
         <div>
-          <h2 className="label mb-3 !text-ink">All projects</h2>
-          <ProjectTable projects={projects} base="/admin/projects" />
+          <h2 className="label mb-3 !text-ink">Projects</h2>
+          <ListFilters
+            path="/admin"
+            query={query}
+            placeholder="Search projects or clients"
+            statuses={PROJECT_STATUSES.map((s) => ({ value: s, label: projectStatus[s].label }))}
+          />
+          <ProjectTable projects={projects.rows} base="/admin/projects" />
+          <Pager path="/admin" page={projects} query={query} />
         </div>
         <Section title="Latest activity">
           {activity.length === 0 ? (

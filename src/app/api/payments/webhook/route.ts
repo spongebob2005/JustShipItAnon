@@ -20,7 +20,9 @@ export async function POST(request: Request) {
   try {
     event = dodo().webhooks.unwrap(body, { headers: Object.fromEntries(request.headers) });
   } catch (e) {
-    return new Response(`Webhook signature check failed: ${e instanceof Error ? e.message : "unknown"}`, { status: 400 });
+    // Details go to our log only; the caller just learns it was rejected.
+    console.warn("[payments] webhook rejected:", e instanceof Error ? e.message : e);
+    return new Response("Invalid webhook signature", { status: 400 });
   }
 
   switch (event.type) {

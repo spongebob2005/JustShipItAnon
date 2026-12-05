@@ -1,6 +1,7 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# Only the app's own source belongs in git. Everything below is generated, local, or secret.
+# See https://help.github.com/articles/ignoring-files/
 
-# dependencies
+# ---- dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -10,67 +11,72 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# ---- build output (Next.js, TypeScript)
 /.next/
 /out/
-
-# production
 /build
-
-# misc
-.DS_Store
-*.pem
-
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
-.env*
-
-# vercel
-.vercel
-
-# typescript
+/dist
 *.tsbuildinfo
 next-env.d.ts
 
-# local database
-/data
-# sqlite files anywhere (DATABASE_PATH can point outside /data)
+# ---- secrets
+# Real env files stay local; the example (placeholders only) is committed.
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+# Generated first-login passwords, written next to the database (which DATABASE_PATH may put anywhere).
+initial-passwords.txt
+
+# ---- local data: the SQLite database holds every client, message and invoice
+/data/
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
+# backups people tend to make by hand
+*.db.bak
+*.backup
 
-
-# logs
+# ---- logs and caches
 *.log
 logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.eslintcache
+.cache/
+.turbo/
 
-# test output
+# ---- test output
+/coverage
 /test-results/
 /playwright-report/
 /blob-report/
+/.playwright-mcp/
 
-# editors / OS
+# ---- hosting
+.vercel
+.netlify
+
+# ---- editors and OS
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
+.DS_Store
 Thumbs.db
+desktop.ini
 
-# local AI-agent settings
+# ---- local AI-agent settings (the shared AGENTS.md is committed)
 .claude/settings.local.json
+CLAUDE.local.md
 
-# separate project with its own git repo (the launch video); never commit it into the app
-/justshipitanon-launch-video/
+# ---- separate project with its own git repo (the launch video); never commit it into the app
 /justshipitanon-launch-video/
