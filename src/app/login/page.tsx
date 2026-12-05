@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getUser, homeFor } from "@/lib/auth";
+import { safeRedirectPath } from "@/lib/security";
 import { Logo } from "@/components/ui";
 import { LoginForm } from "./login-form";
 
@@ -21,7 +22,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className="relative border-2 border-ink bg-card p-6">
             <p className="label">Client & studio portal</p>
             <h1 className="display mt-2 text-3xl">Log in</h1>
-            <LoginForm next={next ?? ""} />
+            <LoginForm next={safeRedirectPath(next, "")} />
           </div>
         </div>
         {showDemo && (

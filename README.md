@@ -152,7 +152,8 @@ Emails are sent after the page responds, so clicks never wait on the provider, a
 - [ ] **Set `DATABASE_PATH`** to a file on the persistent disk.
 - [ ] **Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`**, or find the generated password in the first startup log.
 - [ ] **Add the Dodo and Resend keys** (see above).
-- [ ] **Build and run:** `npm ci && npm run build && npm start`.
+- [ ] **Build and run:** `npm ci && npm run build && npm start`. Set `APP_URL` before building too: HSTS is switched on at build time when it is `https://`.
+- [ ] **Check the security headers:** `npm run security:check -- https://YOUR_DOMAIN`.
 - [ ] **Back up the database file regularly.** Your whole business lives in it.
 - [ ] **Check Studio → Outbox:** it should show email as *Live* and payments as *On*.
 
@@ -191,6 +192,11 @@ public/brand/                  logo, mark, social image (SVG + PNG)
 - Anything a user types is escaped before it goes into an email. Email previews on the Outbox run in a sandboxed frame.
 - Payment webhooks are signature-verified, and amounts are checked against the invoice.
 - Demo passwords never exist in production databases.
+- **Strict Content-Security-Policy.** `src/proxy.ts` issues a fresh nonce on every request, and only scripts carrying it can run, so injected `<script>` tags and `onclick=` handlers are blocked. Pages can't be framed (clickjacking), and forms can only post to the app or the payment checkout.
+- **Hardening headers on every response** (`next.config.ts`): `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, and HSTS when `APP_URL` is `https://`. No `X-Powered-By`.
+- **Login redirects stay on this site.** `?next=` only accepts same-site paths (`//evil.com`, `/\evil.com` and the like are dropped).
+- **Brute-force and spam throttling.** 8 failed logins per account or 30 per IP lock out for 15 minutes; the public brief form takes 5 briefs per IP per hour.
+- All policy lives in `src/lib/security.ts`. Run `npm run security:check` to verify it (see Scripts).
 
 ## Scripts
 
@@ -200,3 +206,4 @@ public/brand/                  logo, mark, social image (SVG + PNG)
 | `npm run build` | Production build |
 | `npm start` | Run the production build (needs `APP_URL`) |
 | `npm run lint` | ESLint |
+| `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and login redirects (default `http://localhost:3000`; pass a URL to check a deployment, or `--offline`). Exits non-zero on any failure |

@@ -7,6 +7,7 @@ import { generatePassword, requireUser } from "@/lib/auth";
 import { get, run, tx } from "@/lib/db";
 import { leadCode } from "@/lib/format";
 import { notifyNewLead } from "@/lib/notify";
+import { clientIp, hit, type Limit, retryAfter, waitMessage } from "@/lib/rate-limit";
 import { LEAD_STATUSES, type FormState, type Lead } from "@/lib/types";
 
 const Brief = z.object({
@@ -19,15 +20,24 @@ const Brief = z.object({
   details: z.string().trim().min(20, "Give us at least a couple of sentences about the project.").max(5000),
 });
 
+const BRIEF_FIELDS = new Set(Object.keys(Brief.shape));
+const BRIEFS_PER_IP: Limit = { limit: 5, windowMs: 60 * 60_000 };
+
 /** Public: the "Start a project" brief form. */
 export async function submitBrief(_: FormState, formData: FormData): Promise<FormState> {
   // Honeypot: real people never fill the hidden "website" field.
   if (String(formData.get("website") ?? "")) return { ok: true, message: leadCode(0) };
 
-  const raw = Object.fromEntries([...formData].map(([k, v]) => [k, String(v)]));
+  const raw = Object.fromEntries([...formData].filter(([k]) => BRIEF_FIELDS.has(k)).map(([k, v]) => [k, String(v).slice(0, 5000)]));
   const parsed = Brief.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0].message, fields: raw };
   const d = parsed.data;
+
+  // Each brief emails the studio, so cap how many one visitor can send.
+  const ipKey = `brief:${await clientIp()}`;
+  const wait = retryAfter(ipKey, BRIEFS_PER_IP);
+  if (wait) return { error: waitMessage(wait), fields: raw };
+  hit(ipKey, BRIEFS_PER_IP);
 
   const { id } = run(
     "INSERT INTO leads (name, email, company, project_type, budget, timeline, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

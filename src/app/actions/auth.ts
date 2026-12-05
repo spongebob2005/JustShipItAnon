@@ -5,26 +5,42 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSession, destroySession, homeFor, requireUser } from "@/lib/auth";
 import { get, run } from "@/lib/db";
+import { clientIp, hit, type Limit, reset, retryAfter, waitMessage } from "@/lib/rate-limit";
+import { safeRedirectPath } from "@/lib/security";
 import type { FormState, Role } from "@/lib/types";
 
 // Hash of a random string; compared against when the email is unknown so timing doesn't leak which emails exist.
 const DUMMY_HASH = hashSync("timing-equalizer-not-a-password", 10);
 
+// Brute-force throttling: failed logins per account (stops slow, distributed guessing of one password)
+// and per IP (stops one source spraying many accounts). A successful login clears the account's count.
+const LOGIN_PER_ACCOUNT: Limit = { limit: 8, windowMs: 15 * 60_000 };
+const LOGIN_PER_IP: Limit = { limit: 30, windowMs: 15 * 60_000 };
+
 export async function login(_: FormState, formData: FormData): Promise<FormState> {
-  const email = String(formData.get("email") ?? "").trim();
-  const password = String(formData.get("password") ?? "");
+  const email = String(formData.get("email") ?? "").trim().slice(0, 200);
+  const password = String(formData.get("password") ?? "").slice(0, 200);
   if (!email || !password) return { error: "Enter your email and password.", fields: { email } };
+
+  const accountKey = `login:acct:${email.toLowerCase()}`;
+  const ipKey = `login:ip:${await clientIp()}`;
+  const wait = Math.max(retryAfter(accountKey, LOGIN_PER_ACCOUNT), retryAfter(ipKey, LOGIN_PER_IP));
+  if (wait) return { error: waitMessage(wait), fields: { email } };
 
   const user = get<{ id: number; password_hash: string; role: Role }>(
     "SELECT id, password_hash, role FROM users WHERE email = ?",
     email,
   );
   const ok = await compare(password, user?.password_hash ?? DUMMY_HASH);
-  if (!user || !ok) return { error: "That email and password don't match.", fields: { email } };
+  if (!user || !ok) {
+    hit(accountKey, LOGIN_PER_ACCOUNT);
+    hit(ipKey, LOGIN_PER_IP);
+    return { error: "That email and password don't match.", fields: { email } };
+  }
 
+  reset(accountKey);
   await createSession(user.id);
-  const next = String(formData.get("next") ?? "");
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : homeFor(user.role));
+  redirect(safeRedirectPath(formData.get("next"), homeFor(user.role)));
 }
 
 export async function logout() {

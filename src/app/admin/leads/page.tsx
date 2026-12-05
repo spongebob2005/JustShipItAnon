@@ -18,7 +18,7 @@ export default async function LeadsPage() {
   return (
     <>
       <PageHeader kicker="Briefs from /start" title="Leads">
-        <Link href="/start" target="_blank" className="btn btn-sm">Open brief form ↗</Link>
+        <Link href="/start" target="_blank" rel="noopener noreferrer" className="btn btn-sm">Open brief form ↗</Link>
       </PageHeader>
       {leads.length === 0 ? (
         <Empty>No briefs yet. Share your /start page.</Empty>
