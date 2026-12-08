@@ -1,6 +1,9 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Logo } from "@/components/ui";
 import { site } from "@/content/site";
+import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
 const nav = [
   { href: "/#services", label: "Services" },
@@ -10,7 +13,8 @@ const nav = [
   { href: "/#faq", label: "FAQ" },
 ];
 
-export default function SiteLayout({ children }: { children: React.ReactNode }) {
+export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+  const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <>
       <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/90 backdrop-blur">
@@ -24,6 +28,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
             ))}
           </nav>
           <div className="flex items-center gap-3">
+            <ThemeToggle initial={theme} />
             <Link href="/login" className="btn btn-sm btn-ghost hidden sm:inline-flex">
               Client login
             </Link>

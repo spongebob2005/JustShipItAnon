@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Leads" };
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser("admin");
   const query = pageQuery(await searchParams, 20);
-  const page = leadsPage(query);
+  const page = await leadsPage(query);
   const leads = page.rows;
 
   return (

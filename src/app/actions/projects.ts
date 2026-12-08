@@ -47,20 +47,22 @@ const ProjectInput = z.object({
 export async function createProject(formData: FormData) {
   const admin = await requireUser("admin");
   const d = ProjectInput.parse(Object.fromEntries(formData));
-  if (!get("SELECT id FROM users WHERE id = ? AND role = 'client'", d.client_id)) throw new Error("Pick a client.");
+  if (!(await get("SELECT id FROM users WHERE id = ? AND role = 'client'", d.client_id))) throw new Error("Pick a client.");
   const now = Date.now();
-  const { id } = run(
-    "INSERT INTO projects (name, summary, client_id, status, budget_cents, start_date, due_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    d.name, d.summary || null, d.client_id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, now, now,
-  );
-
   // Optional starter milestones, one per line.
   const lines = String(formData.get("milestones") ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 30);
-  lines.forEach((title, i) =>
-    run("INSERT INTO milestones (project_id, title, position, created_at) VALUES (?, ?, ?, ?)", id, title.slice(0, 200), i, now),
-  );
 
-  logActivity(id, admin.id, "Project created");
+  const id = await tx(async () => {
+    const { id } = await run(
+      "INSERT INTO projects (name, summary, client_id, status, budget_cents, start_date, due_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      d.name, d.summary || null, d.client_id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, now, now,
+    );
+    for (const [i, title] of lines.entries()) {
+      await run("INSERT INTO milestones (project_id, title, position, created_at) VALUES (?, ?, ?, ?)", id, title.slice(0, 200), i, now);
+    }
+    await logActivity(id, admin.id, "Project created");
+    return id;
+  });
   revalidatePath("/admin");
   redirect(`/admin/projects/${id}`);
 }
@@ -68,20 +70,21 @@ export async function createProject(formData: FormData) {
 export async function updateProject(formData: FormData) {
   const admin = await requireUser("admin");
   const id = Number(formData.get("id"));
-  const before = get<{ status: string }>("SELECT status FROM projects WHERE id = ?", id);
+  const before = await get<{ status: string }>("SELECT status FROM projects WHERE id = ?", id);
   if (!before) throw new Error("Project not found");
   const d = ProjectInput.parse(Object.fromEntries(formData));
-  run(
+  await run(
     "UPDATE projects SET name = ?, summary = ?, client_id = ?, status = ?, budget_cents = ?, start_date = ?, due_date = ?, updated_at = ? WHERE id = ?",
     d.name, d.summary || null, d.client_id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, Date.now(), id,
   );
-  logActivity(id, admin.id, before.status !== d.status ? `Status changed to ${projectStatus[d.status].label}` : "Project details updated");
+  await logActivity(id, admin.id, before.status !== d.status ? `Status changed to ${projectStatus[d.status].label}` : "Project details updated");
   refresh(id);
 }
 
 export async function deleteProject(formData: FormData) {
   await requireUser("admin");
-  run("DELETE FROM projects WHERE id = ?", Number(formData.get("id")));
+  // Milestones, deliverables, messages, invoices and activity go with it (ON DELETE CASCADE).
+  await run("DELETE FROM projects WHERE id = ?", Number(formData.get("id")));
   revalidatePath("/admin");
   redirect("/admin");
 }
@@ -93,27 +96,27 @@ export async function addMilestone(formData: FormData) {
   const projectId = Number(formData.get("project_id"));
   const title = z.string().trim().min(1).max(200).parse(formData.get("title"));
   const due = optDate.parse(formData.get("due_date") ?? "");
-  const pos = get<{ n: number }>("SELECT COALESCE(MAX(position), -1) + 1 AS n FROM milestones WHERE project_id = ?", projectId)?.n ?? 0;
-  run("INSERT INTO milestones (project_id, title, due_date, position, created_at) VALUES (?, ?, ?, ?, ?)", projectId, title, due ?? null, pos, Date.now());
-  logActivity(projectId, admin.id, `Added milestone "${title}"`);
+  const pos = (await get<{ n: number }>("SELECT COALESCE(MAX(position), -1) + 1 AS n FROM milestones WHERE project_id = ?", projectId))?.n ?? 0;
+  await run("INSERT INTO milestones (project_id, title, due_date, position, created_at) VALUES (?, ?, ?, ?, ?)", projectId, title, due ?? null, pos, Date.now());
+  await logActivity(projectId, admin.id, `Added milestone "${title}"`);
   refresh(projectId);
 }
 
 export async function toggleMilestone(formData: FormData) {
   const admin = await requireUser("admin");
-  const m = get<Milestone>("SELECT * FROM milestones WHERE id = ?", Number(formData.get("id")));
+  const m = await get<Milestone>("SELECT * FROM milestones WHERE id = ?", Number(formData.get("id")));
   if (!m) return;
   const done = m.done ? 0 : 1;
-  run("UPDATE milestones SET done = ? WHERE id = ?", done, m.id);
-  logActivity(m.project_id, admin.id, done ? `Completed milestone "${m.title}"` : `Reopened milestone "${m.title}"`);
+  await run("UPDATE milestones SET done = ? WHERE id = ?", done, m.id);
+  await logActivity(m.project_id, admin.id, done ? `Completed milestone "${m.title}"` : `Reopened milestone "${m.title}"`);
   refresh(m.project_id);
 }
 
 export async function deleteMilestone(formData: FormData) {
   await requireUser("admin");
-  const m = get<Milestone>("SELECT * FROM milestones WHERE id = ?", Number(formData.get("id")));
+  const m = await get<Milestone>("SELECT * FROM milestones WHERE id = ?", Number(formData.get("id")));
   if (!m) return;
-  run("DELETE FROM milestones WHERE id = ?", m.id);
+  await run("DELETE FROM milestones WHERE id = ?", m.id);
   refresh(m.project_id);
 }
 
@@ -126,16 +129,17 @@ export async function shipDeliverable(formData: FormData) {
   const url = httpUrl.parse(formData.get("url") ?? "");
   const notes = z.string().trim().max(4000).parse(formData.get("notes") ?? "");
 
-  const version =
-    (get<{ v: number }>("SELECT COALESCE(MAX(version), 0) AS v FROM deliverables WHERE project_id = ? AND title = ?", projectId, title)?.v ?? 0) + 1;
-
-  tx(() => {
-    run(
+  // Worked out inside the transaction, so two quick ships of one title can't both become the same version.
+  const version = await tx(async () => {
+    const version =
+      ((await get<{ v: number }>("SELECT COALESCE(MAX(version), 0) AS v FROM deliverables WHERE project_id = ? AND title = ?", projectId, title))?.v ?? 0) + 1;
+    await run(
       "INSERT INTO deliverables (project_id, title, notes, url, version, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       projectId, title, notes || null, url || null, version, Date.now(),
     );
-    run("UPDATE projects SET status = 'review' WHERE id = ? AND status IN ('intake', 'building')", projectId);
-    logActivity(projectId, admin.id, `Shipped ${title} v${version}`);
+    await run("UPDATE projects SET status = 'review' WHERE id = ? AND status IN ('intake', 'building')", projectId);
+    await logActivity(projectId, admin.id, `Shipped ${title} v${version}`);
+    return version;
   });
   refresh(projectId);
   await notifyDeliverableShipped(projectId, title, version, notes);
@@ -144,43 +148,50 @@ export async function shipDeliverable(formData: FormData) {
 /** Client (or admin on their behalf) approves or asks for changes. */
 export async function reviewDeliverable(formData: FormData) {
   const user = await requireUser();
-  const d = get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", Number(formData.get("id")));
-  if (!d || !canAccessProject(user, d.project_id)) throw new Error("Not found");
+  const d = await get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", Number(formData.get("id")));
+  if (!d || !(await canAccessProject(user, d.project_id))) throw new Error("Not found");
   if (d.status !== "in_review") return;
 
   const decision = z.enum(["approved", "changes_requested"]).parse(formData.get("decision"));
   const note = z.string().trim().max(4000).parse(formData.get("note") ?? "");
   if (decision === "changes_requested" && !note) throw new Error("Tell the team what to change.");
 
-  tx(() => {
-    run("UPDATE deliverables SET status = ?, review_note = ?, reviewed_at = ? WHERE id = ?", decision, note || null, Date.now(), d.id);
+  const reviewed = await tx(async () => {
+    // Only from in_review: two reviews racing (or a double submit) can't both count.
+    const { changes } = await run(
+      "UPDATE deliverables SET status = ?, review_note = ?, reviewed_at = ? WHERE id = ? AND status = 'in_review'",
+      decision, note || null, Date.now(), d.id,
+    );
+    if (!changes) return false;
     if (decision === "changes_requested") {
-      run("UPDATE projects SET status = 'building' WHERE id = ? AND status = 'review'", d.project_id);
+      await run("UPDATE projects SET status = 'building' WHERE id = ? AND status = 'review'", d.project_id);
     } else {
-      const pending = get<{ n: number }>("SELECT COUNT(*) AS n FROM deliverables WHERE project_id = ? AND status = 'in_review'", d.project_id)?.n ?? 0;
-      if (pending === 0) run("UPDATE projects SET status = 'building' WHERE id = ? AND status = 'review'", d.project_id);
+      const pending = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM deliverables WHERE project_id = ? AND status = 'in_review'", d.project_id))?.n ?? 0;
+      if (pending === 0) await run("UPDATE projects SET status = 'building' WHERE id = ? AND status = 'review'", d.project_id);
     }
-    logActivity(
+    await logActivity(
       d.project_id,
       user.id,
       decision === "approved" ? `Approved ${d.title} v${d.version}` : `Requested changes on ${d.title} v${d.version}`,
     );
     if (note) {
-      run(
+      await run(
         "INSERT INTO messages (project_id, user_id, body, created_at) VALUES (?, ?, ?, ?)",
         d.project_id, user.id, `Re: ${d.title} v${d.version}: ${note}`, Date.now(),
       );
     }
+    return true;
   });
+  if (!reviewed) return;
   refresh(d.project_id);
   if (user.role === "client") await notifyDeliverableReviewed(d.project_id, d.title, d.version, decision, note, user.name);
 }
 
 export async function deleteDeliverable(formData: FormData) {
   await requireUser("admin");
-  const d = get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", Number(formData.get("id")));
+  const d = await get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", Number(formData.get("id")));
   if (!d) return;
-  run("DELETE FROM deliverables WHERE id = ?", d.id);
+  await run("DELETE FROM deliverables WHERE id = ?", d.id);
   refresh(d.project_id);
 }
 
@@ -195,20 +206,20 @@ const MESSAGE_EMAILS_PER_THREAD: Limit = { limit: 6, windowMs: 10 * 60_000 };
 export async function postMessage(formData: FormData) {
   const user = await requireUser();
   const projectId = Number(formData.get("project_id"));
-  if (!canAccessProject(user, projectId)) throw new Error("Not found");
+  if (!(await canAccessProject(user, projectId))) throw new Error("Not found");
   const body = z.string().trim().min(1).max(5000).parse(formData.get("body"));
 
   const postKey = `msg:user:${user.id}`;
-  if (retryAfter(postKey, MESSAGES_PER_USER)) throw new Error("You're sending messages too quickly. Wait a few minutes and try again.");
-  hit(postKey, MESSAGES_PER_USER);
+  if (await retryAfter(postKey, MESSAGES_PER_USER)) throw new Error("You're sending messages too quickly. Wait a few minutes and try again.");
+  await hit(postKey, MESSAGES_PER_USER);
 
-  run("INSERT INTO messages (project_id, user_id, body, created_at) VALUES (?, ?, ?, ?)", projectId, user.id, body, Date.now());
-  run("UPDATE projects SET updated_at = ? WHERE id = ?", Date.now(), projectId);
+  await run("INSERT INTO messages (project_id, user_id, body, created_at) VALUES (?, ?, ?, ?)", projectId, user.id, body, Date.now());
+  await run("UPDATE projects SET updated_at = ? WHERE id = ?", Date.now(), projectId);
   refresh(projectId);
 
   const emailKey = `msg:email:${projectId}:${user.id}`;
-  if (retryAfter(emailKey, MESSAGE_EMAILS_PER_THREAD)) return;
-  hit(emailKey, MESSAGE_EMAILS_PER_THREAD);
+  if (await retryAfter(emailKey, MESSAGE_EMAILS_PER_THREAD)) return;
+  await hit(emailKey, MESSAGE_EMAILS_PER_THREAD);
   await notifyMessage(projectId, user.role, user.name, body);
 }
 
@@ -222,11 +233,11 @@ export async function createInvoice(formData: FormData) {
   if (amount <= 0) throw new Error("Amount must be more than zero.");
   const due = optDate.parse(formData.get("due_date") ?? "");
   const status = formData.get("send") === "on" ? "sent" : "draft";
-  const { id } = run(
+  const { id } = await run(
     "INSERT INTO invoices (project_id, title, amount_cents, status, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     projectId, title, amount, status, due ?? null, Date.now(),
   );
-  logActivity(projectId, admin.id, status === "sent" ? `Invoice sent: ${title}` : `Invoice drafted: ${title}`);
+  await logActivity(projectId, admin.id, status === "sent" ? `Invoice sent: ${title}` : `Invoice drafted: ${title}`);
   refresh(projectId);
   revalidatePath("/admin/invoices");
   if (status === "sent") await notifyInvoiceSent(id);
@@ -234,16 +245,16 @@ export async function createInvoice(formData: FormData) {
 
 export async function setInvoiceStatus(formData: FormData) {
   const admin = await requireUser("admin");
-  const inv = get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
+  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
   if (!inv) return;
   const status = z.enum(INVOICE_STATUSES).parse(formData.get("status"));
   if (status === inv.status) return;
-  run(
+  await run(
     "UPDATE invoices SET status = ?, paid_at = ?, paid_via = ? WHERE id = ?",
     status, status === "paid" ? Date.now() : null, status === "paid" ? "manual" : null, inv.id,
   );
   const verb = { draft: "moved back to draft", sent: "sent", paid: "marked paid" }[status];
-  logActivity(inv.project_id, admin.id, `Invoice ${verb}: ${inv.title}`);
+  await logActivity(inv.project_id, admin.id, `Invoice ${verb}: ${inv.title}`);
   refresh(inv.project_id);
   revalidatePath("/admin/invoices");
   revalidatePath("/portal/invoices");
@@ -255,9 +266,9 @@ export async function setInvoiceStatus(formData: FormData) {
 
 export async function deleteInvoice(formData: FormData) {
   await requireUser("admin");
-  const inv = get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
+  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
   if (!inv) return;
-  run("DELETE FROM invoices WHERE id = ?", inv.id);
+  await run("DELETE FROM invoices WHERE id = ?", inv.id);
   refresh(inv.project_id);
   revalidatePath("/admin/invoices");
 }

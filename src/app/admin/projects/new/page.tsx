@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "New project" };
 
 export default async function NewProjectPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
   await requireUser("admin");
-  const clients = clientOptions();
+  const clients = await clientOptions();
   const { client } = await searchParams;
 
   return (

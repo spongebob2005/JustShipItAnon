@@ -13,10 +13,8 @@ export const metadata: Metadata = { title: "Studio overview" };
 
 export default async function AdminHome({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser("admin");
-  const stats = adminStats();
   const query = pageQuery(await searchParams, 25);
-  const projects = projectsPage(query);
-  const activity = recentActivity(user);
+  const [stats, projects, activity] = await Promise.all([adminStats(), projectsPage(query), recentActivity(user)]);
 
   return (
     <>

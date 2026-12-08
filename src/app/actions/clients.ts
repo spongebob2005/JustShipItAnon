@@ -18,10 +18,10 @@ export async function createClient(_: FormState, formData: FormData): Promise<Fo
   const parsed = NewClient.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { name, email, company } = parsed.data;
-  if (get("SELECT id FROM users WHERE email = ?", email)) return { error: `An account for ${email} already exists.` };
+  if (await get("SELECT id FROM users WHERE email = ?", email)) return { error: `An account for ${email} already exists.` };
 
   const password = generatePassword();
-  run(
+  await run(
     "INSERT INTO users (email, name, company, password_hash, role, created_at, must_change_password) VALUES (?, ?, ?, ?, 'client', ?, 1)",
     email, name, company || null, await hashPassword(password), Date.now(),
   );
@@ -32,10 +32,10 @@ export async function createClient(_: FormState, formData: FormData): Promise<Fo
 export async function resetClientPassword(_: FormState, formData: FormData): Promise<FormState> {
   await requireUser("admin");
   const id = Number(formData.get("id"));
-  const client = get<{ email: string }>("SELECT email FROM users WHERE id = ? AND role = 'client'", id);
+  const client = await get<{ email: string }>("SELECT email FROM users WHERE id = ? AND role = 'client'", id);
   if (!client) return { error: "Client not found." };
   const password = generatePassword();
-  run("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?", await hashPassword(password), id);
-  endAllSessions(id);
+  await run("UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?", await hashPassword(password), id);
+  await endAllSessions(id);
   return { ok: true, message: `New password for ${client.email}.`, secret: password };
 }

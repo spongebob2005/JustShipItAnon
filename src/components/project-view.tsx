@@ -32,7 +32,7 @@ type Tab = (typeof TABS)[number];
 const shownLimit = (v: string | string[] | undefined, step: number) =>
   Math.min(MAX_SHOWN, Math.max(step, Math.ceil((Number(Array.isArray(v) ? v[0] : v) || step) / step) * step));
 
-export function ProjectView({ project: p, user, shown = {} }: { project: ProjectRow; user: User; shown?: Shown }) {
+export async function ProjectView({ project: p, user, shown = {} }: { project: ProjectRow; user: User; shown?: Shown }) {
   const admin = user.role === "admin";
   const base = `${admin ? "/admin" : "/portal"}/projects/${p.id}`;
   const requested = (Array.isArray(shown.tab) ? shown.tab[0] : shown.tab) as Tab | undefined;
@@ -45,9 +45,8 @@ export function ProjectView({ project: p, user, shown = {} }: { project: Project
     return `${base}?${params}#${key}`;
   };
 
-  const milestones = milestonesOf(p.id);
-  const invoices = invoicesOf(p.id).filter((i) => admin || i.status !== "draft");
-  const messageCount = messagesOf(p.id, 0).total;
+  const [milestones, allInvoices, { total: messageCount }] = await Promise.all([milestonesOf(p.id), invoicesOf(p.id), messagesOf(p.id, 0)]);
+  const invoices = allInvoices.filter((i) => admin || i.status !== "draft");
   const dueCount = invoices.filter((i) => i.status === "sent").length;
   const st = projectStatus[p.status];
   const { now, next, finished } = nowAndNext(milestones);
@@ -136,7 +135,7 @@ export function ProjectView({ project: p, user, shown = {} }: { project: Project
 
 /* ---------------------------------------------------------------- overview */
 
-function OverviewTab({
+async function OverviewTab({
   project: p,
   user,
   milestones,
@@ -150,8 +149,7 @@ function OverviewTab({
   base: string;
 }) {
   const admin = user.role === "admin";
-  const activity = activityOf(p.id);
-  const latest = messagesOf(p.id, 3).rows;
+  const [activity, { rows: latest }] = await Promise.all([activityOf(p.id), messagesOf(p.id, 3)]);
   const due = invoices.filter((i) => i.status === "sent");
   const current = milestones.find((m) => !m.done);
 
@@ -292,8 +290,8 @@ function OverviewTab({
 
 /* ---------------------------------------------------------------- deliverables */
 
-function DeliverablesTab({ project: p, admin, limit, more }: { project: ProjectRow; admin: boolean; limit: number; more: (n: number) => string }) {
-  const { rows: deliverables, total } = deliverablesOf(p.id, limit);
+async function DeliverablesTab({ project: p, admin, limit, more }: { project: ProjectRow; admin: boolean; limit: number; more: (n: number) => string }) {
+  const [{ rows: deliverables, total }, titles] = await Promise.all([deliverablesOf(p.id, limit), admin ? deliverableTitles(p.id) : []]);
   return (
     <div id="deliverables" className="max-w-3xl scroll-mt-20">
       {admin && (
@@ -307,7 +305,7 @@ function DeliverablesTab({ project: p, admin, limit, more }: { project: ProjectR
                 <input name="title" required className="input" list="deliverable-titles" placeholder="e.g. Staging build" />
                 <span className="text-xs text-muted">Reuse a title to ship a new version of it.</span>
                 <datalist id="deliverable-titles">
-                  {deliverableTitles(p.id).map((t) => <option key={t} value={t} />)}
+                  {titles.map((t) => <option key={t} value={t} />)}
                 </datalist>
               </label>
               <label className="field">
@@ -378,9 +376,9 @@ function DeliverablesTab({ project: p, admin, limit, more }: { project: ProjectR
 
 /* ---------------------------------------------------------------- messages */
 
-function MessagesTab({ project: p, user, limit, more }: { project: ProjectRow; user: User; limit: number; more: (n: number) => string }) {
+async function MessagesTab({ project: p, user, limit, more }: { project: ProjectRow; user: User; limit: number; more: (n: number) => string }) {
   const admin = user.role === "admin";
-  const { rows: messages, total } = messagesOf(p.id, limit);
+  const { rows: messages, total } = await messagesOf(p.id, limit);
   return (
     <div id="messages" className="max-w-3xl scroll-mt-20">
       {total > messages.length && (
@@ -510,8 +508,8 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
 
 /* ---------------------------------------------------------------- settings (studio only) */
 
-function AdminSettings({ project: p }: { project: ProjectRow }) {
-  const clients = clientOptions();
+async function AdminSettings({ project: p }: { project: ProjectRow }) {
+  const clients = await clientOptions();
   return (
     <Section title="Project settings" className="max-w-2xl">
       <form key={p.updated_at} action={updateProject} className="grid gap-3">

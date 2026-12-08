@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Archivo, JetBrains_Mono } from "next/font/google";
+import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 import "./globals.css";
 
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
@@ -17,8 +19,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Render every page per request: the CSP nonce (src/proxy.ts) is new each time, and a page
   // prerendered at build time would ship scripts without it, which the browser would block.
   await connection();
+  // Light / dark choice from the theme cookie; none means follow the OS (see globals.css).
+  const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <html lang="en" className={`${archivo.variable} ${mono.variable}`}>
+    <html lang="en" className={`${archivo.variable} ${mono.variable}`} data-theme={theme === "system" ? undefined : theme}>
       <body className="min-h-dvh">{children}</body>
     </html>
   );

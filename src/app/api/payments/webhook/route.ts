@@ -27,23 +27,23 @@ export async function POST(request: Request) {
 
   switch (event.type) {
     case "payment.succeeded": {
-      if ((await settlePayment(event.data)) === "paid") revalidateInvoice(Number(event.data.metadata?.invoice_id));
+      if ((await settlePayment(event.data)) === "paid") await revalidateInvoice(Number(event.data.metadata?.invoice_id));
       break;
     }
     case "payment.failed": {
-      const inv = get<{ project_id: number; title: string }>(
+      const inv = await get<{ project_id: number; title: string }>(
         "SELECT project_id, title FROM invoices WHERE id = ?",
         Number(event.data.metadata?.invoice_id),
       );
-      if (inv) logActivity(inv.project_id, null, `Online payment failed: ${inv.title}`);
+      if (inv) await logActivity(inv.project_id, null, `Online payment failed: ${inv.title}`);
       break;
     }
   }
   return Response.json({ received: true });
 }
 
-function revalidateInvoice(id: number) {
-  const inv = get<{ project_id: number }>("SELECT project_id FROM invoices WHERE id = ?", id);
+async function revalidateInvoice(id: number) {
+  const inv = await get<{ project_id: number }>("SELECT project_id FROM invoices WHERE id = ?", id);
   revalidatePath(`/invoices/${id}`);
   revalidatePath("/admin/invoices");
   revalidatePath("/portal/invoices");

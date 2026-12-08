@@ -34,7 +34,7 @@ export function dodo(): DodoPayments {
 export async function settlePayment(payment: Payment): Promise<"paid" | "pending" | "ignored"> {
   const invoiceId = Number(payment.metadata?.invoice_id);
   if (!Number.isInteger(invoiceId)) return "ignored";
-  const inv = get<Invoice>("SELECT * FROM invoices WHERE id = ?", invoiceId);
+  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", invoiceId);
   if (!inv) return "ignored";
 
   const amountOk = payment.total_amount >= inv.amount_cents && payment.currency.toUpperCase() === currency();
@@ -46,23 +46,23 @@ export async function settlePayment(payment: Payment): Promise<"paid" | "pending
   }
   if (payment.status !== "succeeded") return payment.status === "failed" || payment.status === "cancelled" ? "ignored" : "pending";
 
-  const outcome = tx((): "paid" | "duplicate" | "already" => {
-    const { changes } = run(
+  const outcome = await tx(async (): Promise<"paid" | "duplicate" | "already"> => {
+    const { changes } = await run(
       "UPDATE invoices SET status = 'paid', paid_at = ?, paid_via = 'online', payment_id = ? WHERE id = ? AND status != 'paid'",
       Date.now(), payment.payment_id, inv.id,
     );
     if (changes) {
-      logActivity(inv.project_id, null, `Invoice paid online: ${inv.title}`);
+      await logActivity(inv.project_id, null, `Invoice paid online: ${inv.title}`);
       return "paid";
     }
     // Already paid. Same payment reported again (webhook + return page): nothing to do.
-    const current = get<{ payment_id: string | null }>("SELECT payment_id FROM invoices WHERE id = ?", inv.id);
+    const current = await get<{ payment_id: string | null }>("SELECT payment_id FROM invoices WHERE id = ?", inv.id);
     if (current?.payment_id === payment.payment_id) return "already";
     // A different payment for an invoice that was already settled (a second checkout, or paid after the
     // studio marked it paid by hand): the client was charged twice. Flag it once per payment.
     const note = `Second payment received for ${inv.title} (Dodo payment ${payment.payment_id}): refund it from the Dodo dashboard`;
-    if (get("SELECT 1 AS seen FROM activity WHERE project_id = ? AND message = ?", inv.project_id, note)) return "already";
-    logActivity(inv.project_id, null, note);
+    if (await get("SELECT 1 AS seen FROM activity WHERE project_id = ? AND message = ?", inv.project_id, note)) return "already";
+    await logActivity(inv.project_id, null, note);
     return "duplicate";
   });
   if (outcome === "paid") await notifyInvoicePaid(inv.id, "online");

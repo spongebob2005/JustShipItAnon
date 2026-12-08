@@ -35,9 +35,9 @@ export async function GET(request: NextRequest) {
     // Connecting Google to the account that's signed in now (any Google email; it's their choice).
     const me = await getUser();
     if (!me) redirect("/login?next=/account");
-    const owner = get<{ id: number }>("SELECT id FROM users WHERE google_sub = ?", identity.sub);
+    const owner = await get<{ id: number }>("SELECT id FROM users WHERE google_sub = ?", identity.sub);
     if (owner && owner.id !== me.id) redirect("/account?google=taken");
-    run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, me.id);
+    await run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, me.id);
     redirect("/account?google=linked");
   }
 
@@ -45,17 +45,17 @@ export async function GET(request: NextRequest) {
 
   const cols = "id, role, google_sub, must_change_password";
   const user =
-    get<Account>(`SELECT ${cols} FROM users WHERE google_sub = ?`, identity.sub) ??
-    get<Account>(`SELECT ${cols} FROM users WHERE email = ?`, identity.email);
+    (await get<Account>(`SELECT ${cols} FROM users WHERE google_sub = ?`, identity.sub)) ??
+    (await get<Account>(`SELECT ${cols} FROM users WHERE email = ?`, identity.email));
   if (!user) redirect("/login?error=google_no_account");
   // The email matches, but this account is already tied to a different Google account.
   if (user.google_sub && user.google_sub !== identity.sub) redirect("/login?error=google_mismatch");
 
-  tx(() => {
-    run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, user.id);
+  await tx(async () => {
+    await run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, user.id);
     // Still on a temporary password the studio sent: Google has proven who they are, so retire it
     // (it may sit in an email somewhere). They can set their own password later from Account.
-    if (user.must_change_password) run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", NO_PASSWORD, user.id);
+    if (user.must_change_password) await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", NO_PASSWORD, user.id);
   });
 
   await createSession(user.id);

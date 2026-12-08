@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Clients" };
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser("admin");
   const query = pageQuery(await searchParams, 50);
-  const page = clientsPage(query);
+  const page = await clientsPage(query);
   const clients = page.rows;
 
   return (

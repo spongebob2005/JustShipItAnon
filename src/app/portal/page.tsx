@@ -11,11 +11,14 @@ export const metadata: Metadata = { title: "Overview" };
 
 export default async function PortalHome() {
   const user = await requireUser("client");
-  const projects = listProjects(user);
-  const milestones = milestonesByProject(user.id);
-  const reviews = reviewsWaiting(user.id);
-  const dueInvoices = invoicesFor(user).filter((i) => i.status === "sent");
-  const activity = recentActivity(user, 10);
+  const [projects, milestones, reviews, invoices, activity] = await Promise.all([
+    listProjects(user),
+    milestonesByProject(user.id),
+    reviewsWaiting(user.id),
+    invoicesFor(user),
+    recentActivity(user, 10),
+  ]);
+  const dueInvoices = invoices.filter((i) => i.status === "sent");
   const active = projects.filter((p) => p.status !== "shipped");
   const waiting = reviews.length + dueInvoices.length;
 

@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShipmentTrack } from "@/components/shipment-track";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Logo } from "@/components/ui";
 import { getUser, homeFor } from "@/lib/auth";
 import { googleEnabled } from "@/lib/google";
 import { safeRedirectPath } from "@/lib/security";
+import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -52,7 +55,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <span className="hazard h-2 w-24" />
       </section>
 
-      <main className="paper-grid flex flex-col justify-center px-5 py-12 sm:px-12">
+      <main className="paper-grid relative flex flex-col justify-center px-5 py-12 sm:px-12">
+        <div className="absolute right-5 top-5">
+          <ThemeToggle initial={parseTheme((await cookies()).get(THEME_COOKIE)?.value)} />
+        </div>
         <div className="mx-auto w-full max-w-sm">
           <div className="mb-10 lg:hidden"><Logo /></div>
           <h1 className="display text-4xl">Sign in</h1>
@@ -66,7 +72,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <>
               <a
                 href={`/api/auth/google${next ? `?next=${encodeURIComponent(next)}` : ""}`}
-                className="btn mt-8 w-full gap-3 !bg-white py-3 text-base"
+                className="btn mt-8 w-full gap-3 !bg-white py-3 text-base !text-[#141311]"
               >
                 <GoogleMark />
                 Continue with Google

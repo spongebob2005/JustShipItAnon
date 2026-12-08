@@ -13,8 +13,7 @@ export const metadata: Metadata = { title: "Invoices" };
 export default async function AdminInvoicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requireUser("admin");
   const query = pageQuery(await searchParams, 50);
-  const invoices = invoicesPage(query);
-  const totals = invoiceTotals();
+  const [invoices, totals] = await Promise.all([invoicesPage(query), invoiceTotals()]);
   const sum = (s: keyof typeof totals) => totals[s];
 
   return (

@@ -18,7 +18,7 @@ type Search = { checkout?: string; cancelled?: string };
 export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const user = await requireUser();
   const id = Number((await params).id);
-  let inv = invoiceFor(user, id);
+  let inv = await invoiceFor(user, id);
   const { checkout, cancelled } = await searchParams;
   const returned = checkout === "return";
 
@@ -32,7 +32,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
       if (session.payment_id) {
         const result = await settlePayment(await dodo().payments.retrieve(session.payment_id));
         if (result === "pending") returnState = "pending";
-        inv = invoiceFor(user, id);
+        inv = await invoiceFor(user, id);
       } else {
         returnState = "pending";
       }

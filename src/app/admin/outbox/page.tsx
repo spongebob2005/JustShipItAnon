@@ -21,10 +21,13 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
   const conditions = [status && "status = ?", query.q && "(subject LIKE ? ESCAPE '\\' OR to_email LIKE ? ESCAPE '\\')"].filter(Boolean);
   const params = [...(status ? [status] : []), ...(query.q ? [likeAny(query.q), likeAny(query.q)] : [])];
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  const total = get<{ n: number }>(`SELECT COUNT(*) AS n FROM emails ${where}`, ...params)?.n ?? 0;
-  const emails = all<EmailLog>(`SELECT * FROM emails ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...params, query.limit, query.offset);
-  const page = toPage(emails, total, query);
-  const count = (s: string) => get<{ n: number }>("SELECT COUNT(*) AS n FROM emails WHERE status = ?", s)?.n ?? 0;
+  const [totalRow, emails, statusRows] = await Promise.all([
+    get<{ n: number }>(`SELECT COUNT(*) AS n FROM emails ${where}`, ...params),
+    all<EmailLog>(`SELECT * FROM emails ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, ...params, query.limit, query.offset),
+    all<{ status: string; n: number }>("SELECT status, COUNT(*) AS n FROM emails GROUP BY status"),
+  ]);
+  const page = toPage(emails, totalRow?.n ?? 0, query);
+  const count = (s: string) => statusRows.find((r) => r.status === s)?.n ?? 0;
   const live = emailMode() === "resend";
 
   return (

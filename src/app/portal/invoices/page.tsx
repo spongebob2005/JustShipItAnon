@@ -11,7 +11,7 @@ export default async function ClientInvoicesPage() {
   return (
     <>
       <PageHeader kicker="Billing" title="Invoices" />
-      <InvoiceTable invoices={invoicesFor(user)} admin={false} />
+      <InvoiceTable invoices={await invoicesFor(user)} admin={false} />
     </>
   );
 }

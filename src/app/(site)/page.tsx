@@ -236,7 +236,7 @@ function Pricing() {
             <article key={p.name} className={`flex flex-col border-2 p-6 ${p.featured ? "border-signal bg-signal text-white" : "border-paper/30"}`}>
               <div className="flex items-center justify-between">
                 <h3 className="display text-2xl">{p.name}</h3>
-                {p.featured && <span className="bg-ink px-2 py-0.5 font-mono text-[10px] font-bold">MOST BOOKED</span>}
+                {p.featured && <span className="bg-ink px-2 py-0.5 font-mono text-[10px] font-bold text-paper">MOST BOOKED</span>}
               </div>
               <p className="mt-6 text-4xl font-extrabold">{p.price}</p>
               <p className={`label mt-1 ${p.featured ? "!text-white/80" : "!text-paper/50"}`}>{p.unit}</p>

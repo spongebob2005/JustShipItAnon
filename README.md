@@ -20,7 +20,7 @@
 
 <p align="center">
   <img alt="Node.js 22.13+" src="https://img.shields.io/badge/Node.js-22.13%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white">
-  <img alt="SQLite via node:sqlite" src="https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?style=for-the-badge&logo=sqlite&logoColor=white">
+  <img alt="SQLite or Turso" src="https://img.shields.io/badge/SQLite_or_Turso-003B57?style=for-the-badge&logo=sqlite&logoColor=white">
   <img alt="Payments: Dodo Payments" src="https://img.shields.io/badge/Payments-Dodo_Payments-ff4f00?style=for-the-badge">
   <img alt="Email: Resend" src="https://img.shields.io/badge/Email-Resend-000000?style=for-the-badge&logo=resend&logoColor=white">
 </p>
@@ -44,7 +44,7 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 
 ## Quick start
 
-You need **Node.js 22.13 or newer**. The app uses Node's built-in `node:sqlite`, so there's no database server and nothing native to compile.
+You need **Node.js 22.13 or newer**. Locally the app uses Node's built-in `node:sqlite`, so there's no database server and nothing native to compile. In production you can keep that file on a server's disk, or use [Turso](https://turso.tech) (hosted SQLite) to run on Vercel.
 
 ```bash
 npm install
@@ -87,8 +87,9 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | Variable | Needed for | Notes |
 |---|---|---|
 | `APP_URL` | **production (required)** | Public address, e.g. `https://portal.yourstudio.com`. Used for links in emails, payment return URLs and Google sign-in |
-| `DATABASE_PATH` | production | SQLite file location. Default `data/justshipitanon.db`; point it at a persistent disk |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first run | Your studio login. Without a password, a one-time one is written to `initial-passwords.txt` next to the database (owner-only, never to the log) |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Vercel / serverless | Use a Turso database instead of a local file. Required on Vercel, where the server refuses to start without it |
+| `DATABASE_PATH` | production, own server | SQLite file location when not using Turso. Default `data/justshipitanon.db`; point it at a persistent disk |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first run | Your studio login. With a local file and no password, a one-time one is written to `initial-passwords.txt` next to the database (owner-only, never to the log). With Turso, `ADMIN_PASSWORD` is required for the first start |
 | `TRUSTED_PROXY_HOPS` | production, behind a proxy | How many reverse proxies sit in front of the app (usually `1`). Turns on per-IP rate limits. Leave unset if the app faces the internet directly, since the IP header could then be faked |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in | Shows "Continue with Google" on the sign-in page |
 | `CURRENCY` | optional | Invoice currency, default `USD` |
@@ -106,7 +107,9 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 
 ```bash
 APP_URL=http://localhost:3000
-# DATABASE_PATH=/var/data/justshipitanon.db
+# TURSO_DATABASE_URL=libsql://your-db-your-org.turso.io   # Vercel: required
+# TURSO_AUTH_TOKEN=
+# DATABASE_PATH=/var/data/justshipitanon.db              # own server, without Turso
 # ADMIN_EMAIL=you@yourstudio.com
 # ADMIN_PASSWORD=change-me
 # TRUSTED_PROXY_HOPS=1              # behind nginx, Caddy, Railway, Fly…
@@ -173,17 +176,51 @@ Emails are sent after the page responds, so clicks never wait on the provider. F
 
 ## Going live
 
-- [ ] **Pick a host with a persistent disk**, such as a VPS, Railway, or Fly.io with a volume. SQLite is a file, so serverless hosts like Vercel would lose your data.
+Two ways to host it:
+
+- **Vercel, with a Turso database.** Vercel's servers have no lasting disk, so the data lives in Turso. Steps below.
+- **Your own server with a disk** (a VPS, Railway, or Fly.io with a volume), keeping the SQLite file. Set `DATABASE_PATH` to a file on the persistent disk, and back it up regularly: your whole business lives in it.
+
+### Deploy on Vercel with Turso
+
+```bash
+# 1. Create the database (Turso CLI: https://docs.turso.tech/cli/installation)
+turso auth login
+turso db create justshipitanon        # add --location <region> close to your Vercel region
+turso db show justshipitanon --url    # TURSO_DATABASE_URL
+turso db tokens create justshipitanon # TURSO_AUTH_TOKEN
+
+# 2. Link this folder to a Vercel project (the CLI is a dev dependency)
+npx vercel login
+npx vercel link
+
+# 3. Environment variables (each command asks for the value)
+npx vercel env add TURSO_DATABASE_URL production
+npx vercel env add TURSO_AUTH_TOKEN production
+npx vercel env add APP_URL production          # e.g. https://justshipitanon.vercel.app
+npx vercel env add ADMIN_EMAIL production
+npx vercel env add ADMIN_PASSWORD production   # required for the first start with Turso
+npx vercel env add TRUSTED_PROXY_HOPS production  # 1
+# plus any Google, Dodo and Resend keys you use
+
+# 4. Deploy
+npx vercel --prod
+```
+
+The first request creates the tables and your studio login. `package.json` asks for Node 22.13 or newer, which Vercel honours. To keep the same data while developing, put the two Turso variables in `.env.local` too; leave them out to use a local file.
+
+### Checklist
+
 - [ ] **Set `APP_URL`.** The server refuses to serve requests without it, rather than trust the spoofable `Host` header.
-- [ ] **Set `DATABASE_PATH`** to a file on the persistent disk.
-- [ ] **Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`**, or sign in with the one-time password from `initial-passwords.txt` next to the database (the startup log says where).
+- [ ] **Set the database:** `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, or `DATABASE_PATH` on a persistent disk.
+- [ ] **Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`**, or (local file only) sign in with the one-time password from `initial-passwords.txt` next to the database (the startup log says where).
 - [ ] **Set `TRUSTED_PROXY_HOPS=1`** if a reverse proxy or platform load balancer sits in front of the app (it almost always does). The startup log warns while it's unset.
 - [ ] **Add the Dodo and Resend keys**, with `DODO_PAYMENTS_ENVIRONMENT=live_mode`.
 - [ ] **Optional: Google sign-in.** Add `https://YOUR_DOMAIN/api/auth/google/callback` to the OAuth client's redirect URIs.
 - [ ] **Build and run:** `npm ci && npm run build && npm start`. Set `APP_URL` before building too: HSTS is switched on at build time when it's `https://`.
 - [ ] **Check the security headers:** `npm run security:check -- https://YOUR_DOMAIN`.
 - [ ] **Check Studio > Outbox:** it should show email as *Live* and payments as *On*.
-- [ ] **Back up the database file regularly.** Your whole business lives in it.
+- [ ] **Back up the database regularly.** Your whole business lives in it. Turso keeps point-in-time backups; a local file is yours to copy.
 
 ## Scripts
 
@@ -201,7 +238,7 @@ Emails are sent after the page responds, so clicks never wait on the provider. F
 src/
 ├── content/site.ts              all marketing copy, prices and FAQ (edit this to rebrand)
 ├── proxy.ts                     per-request CSP nonce
-├── instrumentation.ts           startup checks (APP_URL, payment mode, proxy setup)
+├── instrumentation.ts           startup checks (APP_URL, Turso on Vercel, payment mode, proxy setup)
 ├── app/
 │   ├── (site)/                  marketing site and brief form
 │   ├── login/                   the one sign-in page
@@ -215,7 +252,7 @@ src/
 │       └── payments/webhook/    Dodo Payments webhook
 ├── components/                  UI, including the project page and the milestone route
 └── lib/
-    ├── db.ts                    schema, migrations, first-run setup
+    ├── db.ts                    Turso or local SQLite, schema, migrations, first-run setup
     ├── auth.ts                  sessions, requireUser(), trusted devices
     ├── password.ts              scrypt hashing
     ├── google.ts                Google sign-in (OpenID Connect with PKCE)
@@ -258,22 +295,22 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 - 8 failed sign-ins per account (or 30 per IP) lock out for 15 minutes, and so do 8 wrong "current password" guesses on `/account`.
 - Browsers you've signed in from before keep their own failed-sign-in count, so someone guessing your password elsewhere can't lock you out.
 - The brief form takes 5 briefs per IP and 2 per email address an hour, so it can't be used to flood an inbox. Project messages are capped, and so are the emails they trigger.
-- Per-IP limits need `TRUSTED_PROXY_HOPS`; the rest always apply.
+- Per-IP limits need `TRUSTED_PROXY_HOPS`; the rest always apply. Counters are kept in the database (keys hashed), so they hold across every server instance on serverless hosts.
 
 **Payments and data**
 
 - Webhooks are signature-verified, and amounts are checked against the invoice.
-- No double charges: a second "Pay" click reuses the open checkout, and a paid invoice never opens a new one. A stray second payment is flagged on the timeline, and the studio is emailed to refund it.
+- No double charges: a second "Pay" click waits for the first and reuses its checkout (the lock is in the database, so it works across server instances), and a paid invoice never opens a new one. A stray second payment is flagged on the timeline, and the studio is emailed to refund it.
 - Payments can't run in test mode in production unless you opt in for staging.
-- The database file is readable by its owner only, and profile fields have length limits.
+- A local database file is readable by its owner only, and profile fields have length limits.
 
 ## Performance
 
-Stress-tested at about 10 times a busy studio (500 clients, 3,000 projects, 60k messages, 20k emails) on one Node process. Admin lists are paginated with search, long project threads show the latest 100 messages with "show older", and every page renders in roughly 10 to 30 ms. One process served about 300 public page loads, 175 client page loads or 150 message posts a second. If you outgrow that, put a CDN in front of the marketing pages first.
+Stress-tested at about 10 times a busy studio (500 clients, 3,000 projects, 60k messages, 20k emails) on one Node process. Admin lists are paginated with search, long project threads show the latest 100 messages with "show older", and every page renders in roughly 10 to 30 ms. One process served about 300 public page loads, 175 client page loads or 150 message posts a second. If you outgrow that, put a CDN in front of the marketing pages first. These figures are for a local file; with Turso every query is a network round trip, so create the database in the region closest to your Vercel functions.
 
 ## Tech stack
 
 - **Next.js 16** (App Router, Server Actions) and **React 19**
 - **TypeScript**, **Tailwind CSS 4** and **Zod**
-- **SQLite** through Node's built-in `node:sqlite`
+- **SQLite**: Node's built-in `node:sqlite` for a local file, or **Turso** through `@libsql/client`
 - **Dodo Payments** for payments, **Resend** for email, **Google** for optional sign-in

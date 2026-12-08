@@ -19,10 +19,10 @@ const projectInfo = (projectId: number) =>
     projectId,
   );
 
-function studioRecipients(): string[] {
+async function studioRecipients(): Promise<string[]> {
   const fixed = process.env.STUDIO_NOTIFY_EMAIL?.split(",").map((s) => s.trim()).filter(Boolean);
   if (fixed?.length) return fixed;
-  return all<{ email: string }>("SELECT email FROM users WHERE role = 'admin'").map((u) => u.email);
+  return (await all<{ email: string }>("SELECT email FROM users WHERE role = 'admin'")).map((u) => u.email);
 }
 
 const firstName = (name: string) => name.split(" ")[0];
@@ -30,7 +30,7 @@ const firstName = (name: string) => name.split(" ")[0];
 /* ---------------- deliverables ---------------- */
 
 export async function notifyDeliverableShipped(projectId: number, title: string, version: number, notes: string) {
-  const p = projectInfo(projectId);
+  const p = await projectInfo(projectId);
   if (!p) return;
   const base = await appUrl();
   queueEmails([
@@ -56,12 +56,12 @@ export async function notifyDeliverableReviewed(
   note: string,
   reviewer: string,
 ) {
-  const p = projectInfo(projectId);
+  const p = await projectInfo(projectId);
   if (!p) return;
   const base = await appUrl();
   const approved = decision === "approved";
   queueEmails(
-    studioRecipients().map((to) =>
+    (await studioRecipients()).map((to) =>
       renderEmail({
         to,
         subject: `${approved ? "Approved" : "Changes requested"}: ${title} v${version} · ${p.name}`,
@@ -79,11 +79,11 @@ export async function notifyDeliverableReviewed(
 /* ---------------- messages ---------------- */
 
 export async function notifyMessage(projectId: number, authorRole: "admin" | "client", authorName: string, body: string) {
-  const p = projectInfo(projectId);
+  const p = await projectInfo(projectId);
   if (!p) return;
   const base = await appUrl();
   const toClient = authorRole === "admin";
-  const recipients = toClient ? [p.client_email] : studioRecipients();
+  const recipients = toClient ? [p.client_email] : await studioRecipients();
   queueEmails(
     recipients.map((to) =>
       renderEmail({
@@ -109,7 +109,7 @@ const invoiceInfo = (invoiceId: number) =>
   );
 
 export async function notifyInvoiceSent(invoiceId: number) {
-  const inv = invoiceInfo(invoiceId);
+  const inv = await invoiceInfo(invoiceId);
   if (!inv) return;
   const base = await appUrl();
   queueEmails([
@@ -128,7 +128,7 @@ export async function notifyInvoiceSent(invoiceId: number) {
 }
 
 export async function notifyInvoicePaid(invoiceId: number, via: "online" | "manual") {
-  const inv = invoiceInfo(invoiceId);
+  const inv = await invoiceInfo(invoiceId);
   if (!inv) return;
   const base = await appUrl();
   const code = invoiceCode(inv.id, inv.created_at);
@@ -146,7 +146,7 @@ export async function notifyInvoicePaid(invoiceId: number, via: "online" | "manu
   ];
   if (via === "online") {
     messages.push(
-      ...studioRecipients().map((to) =>
+      ...(await studioRecipients()).map((to) =>
         renderEmail({
           to,
           subject: `Paid online: ${money(inv.amount_cents)} from ${inv.client_company ?? inv.client_name}`,
@@ -162,12 +162,12 @@ export async function notifyInvoicePaid(invoiceId: number, via: "online" | "manu
 
 /** The client paid an invoice that was already paid: tell the studio so they refund it. */
 export async function notifyDuplicatePayment(invoiceId: number, paymentId: string, amountCents: number) {
-  const inv = invoiceInfo(invoiceId);
+  const inv = await invoiceInfo(invoiceId);
   if (!inv) return;
   const base = await appUrl();
   const code = invoiceCode(inv.id, inv.created_at);
   queueEmails(
-    studioRecipients().map((to) =>
+    (await studioRecipients()).map((to) =>
       renderEmail({
         to,
         subject: `Refund needed: ${code} was paid twice`,
@@ -185,12 +185,12 @@ export async function notifyDuplicatePayment(invoiceId: number, paymentId: strin
 /* ---------------- leads ---------------- */
 
 export async function notifyNewLead(leadId: number) {
-  const lead = get<Lead>("SELECT * FROM leads WHERE id = ?", leadId);
+  const lead = await get<Lead>("SELECT * FROM leads WHERE id = ?", leadId);
   if (!lead) return;
   const base = await appUrl();
   const facts = [lead.project_type, lead.budget, lead.timeline].filter(Boolean).join(" · ");
   queueEmails([
-    ...studioRecipients().map((to) =>
+    ...(await studioRecipients()).map((to) =>
       renderEmail({
         to,
         subject: `New brief ${leadCode(lead.id)} from ${lead.name}${lead.company ? ` (${lead.company})` : ""}`,

@@ -52,10 +52,10 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
     run(
       "INSERT INTO emails (to_email, subject, body_text, body_html, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       msg.to, msg.subject, msg.text, msg.html, status, error, Date.now(),
-    );
+    ).catch((e) => console.error("[email] could not record in the outbox:", e instanceof Error ? e.message : e));
 
   if (emailMode() === "outbox") {
-    record("logged");
+    await record("logged");
     return;
   }
   try {
@@ -65,12 +65,13 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
       body: JSON.stringify({ from: emailFrom(), to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text }),
     });
     if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    record("sent");
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     console.error("[email] send failed:", error);
-    record("failed", error);
+    await record("failed", error);
+    return;
   }
+  await record("sent");
 }
 
 /** Queue emails to go out after the response, so clicks never wait on the email provider. */

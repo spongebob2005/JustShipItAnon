@@ -15,7 +15,7 @@ import {
   requireUser,
   trustThisDevice,
 } from "@/lib/auth";
-import { get, INITIAL_PASSWORDS_FILE, run } from "@/lib/db";
+import { get, INITIAL_PASSWORDS_FILE, run, usingTurso } from "@/lib/db";
 import { clientIp, hit, hitAll, type Limit, longestWait, reset, retryAfter, waitMessage } from "@/lib/rate-limit";
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
 import { safeRedirectPath } from "@/lib/security";
@@ -40,19 +40,19 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
   const password = String(formData.get("password") ?? "").slice(0, MAX_PASSWORD_LENGTH);
   if (!email || !password) return { error: "Enter your email and password.", fields: { email } };
 
-  const user = get<{ id: number; password_hash: string; role: Role; must_change_password: number }>(
+  const user = await get<{ id: number; password_hash: string; role: Role; must_change_password: number }>(
     "SELECT id, password_hash, role, must_change_password FROM users WHERE email = ?",
     email,
   );
   const device = await currentDeviceHash();
   const ip = await clientIp();
   const counterKey =
-    user && isTrustedDevice(device, user.id)
+    user && (await isTrustedDevice(device, user.id))
       ? `login:device:${device}:${user.id}`
       : `login:acct:${email.toLowerCase()}`;
   const counter: [string, Limit] = [counterKey, counterKey.startsWith("login:device:") ? LOGIN_PER_TRUSTED_DEVICE : LOGIN_PER_ACCOUNT];
   const limits: [string | null, Limit][] = [counter, [ip && `login:ip:${ip}`, LOGIN_PER_IP]];
-  const wait = longestWait(limits);
+  const wait = await longestWait(limits);
   if (wait) return { error: waitMessage(wait), fields: { email } };
 
   let ok: boolean;
@@ -65,13 +65,13 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
     throw e;
   }
   if (!user || !ok) {
-    hitAll(limits);
+    await hitAll(limits);
     return { error: "That email and password don't match.", fields: { email } };
   }
   // Upgrade older (bcrypt) hashes now that we have the password.
-  if (needsRehash(user.password_hash)) run("UPDATE users SET password_hash = ? WHERE id = ?", await hashPassword(password), user.id);
+  if (needsRehash(user.password_hash)) await run("UPDATE users SET password_hash = ? WHERE id = ?", await hashPassword(password), user.id);
 
-  reset(counterKey);
+  await reset(counterKey);
   await createSession(user.id);
   await trustThisDevice(user.id);
   if (user.must_change_password) redirect(PASSWORD_SETUP_PATH);
@@ -101,10 +101,10 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const checkKey = `pwcheck:${user.id}`;
-  const wait = retryAfter(checkKey, PASSWORD_CHECKS_PER_USER);
+  const wait = await retryAfter(checkKey, PASSWORD_CHECKS_PER_USER);
   if (wait) return { error: waitMessage(wait) };
 
-  const row = get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id);
+  const row = await get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id);
   // A Google-only account sets its first password without one (signing in with Google proved who they are).
   const settingFirstPassword = row?.password_hash === NO_PASSWORD;
   if (!settingFirstPassword && !parsed.data.current) return { error: "Enter your current password." };
@@ -116,17 +116,18 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
     throw e;
   }
   if (!matches) {
-    hit(checkKey, PASSWORD_CHECKS_PER_USER);
+    await hit(checkKey, PASSWORD_CHECKS_PER_USER);
     return { error: "Current password is wrong." };
   }
-  reset(checkKey);
+  await reset(checkKey);
   if (parsed.data.next === parsed.data.current) return { error: "Choose a password different from your current one." };
 
-  run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", await hashPassword(parsed.data.next), user.id);
+  await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", await hashPassword(parsed.data.next), user.id);
   // The first-run password file has done its job once the studio has its own password.
-  if (user.role === "admin") fs.rmSync(INITIAL_PASSWORDS_FILE, { force: true });
+  // (Local installs only: with Turso there's no such file, and the filesystem may be read-only.)
+  if (user.role === "admin" && !usingTurso()) fs.rmSync(INITIAL_PASSWORDS_FILE, { force: true });
   // Sign out every other device (anyone holding an old session loses it) and give this browser a fresh session.
-  endAllSessions(user.id);
+  await endAllSessions(user.id);
   await createSession(user.id);
   if (user.must_change_password) redirect(homeFor(user.role));
   if (settingFirstPassword) return { ok: true, message: "Password set. You can now sign in with your email and password, or with Google." };
@@ -144,16 +145,16 @@ export async function updateProfile(_: FormState, formData: FormData): Promise<F
   const parsed = Profile.safeParse({ name: formData.get("name") ?? "", company: formData.get("company") ?? "" });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { name, company } = parsed.data;
-  run("UPDATE users SET name = ?, company = ? WHERE id = ?", name, company || null, user.id);
+  await run("UPDATE users SET name = ?, company = ? WHERE id = ?", name, company || null, user.id);
   return { ok: true, message: "Profile saved." };
 }
 
 /** Disconnects Google from this account. Only with a password set, so nobody is locked out. */
 export async function unlinkGoogle(): Promise<FormState> {
   const user = await requireUser();
-  const row = get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id);
+  const row = await get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id);
   if (!row || row.password_hash === NO_PASSWORD) return { error: "Set a password first, so you can still sign in without Google." };
-  run("UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ?", user.id);
+  await run("UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ?", user.id);
   revalidatePath("/account");
   return { ok: true, message: "Google disconnected. Sign in with your email and password from now on." };
 }

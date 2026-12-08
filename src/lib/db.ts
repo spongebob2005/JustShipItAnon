@@ -1,22 +1,34 @@
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
 import { hashPasswordSync } from "./password";
+
+/**
+ * The database. Two backends, one API:
+ * - Turso (hosted SQLite, over HTTPS) when TURSO_DATABASE_URL is set. Use it on serverless hosts
+ *   such as Vercel, which have no lasting disk.
+ * - Otherwise a local SQLite file through Node's built-in node:sqlite (DATABASE_PATH).
+ *
+ * Every call is async. Use all/get/run anywhere; inside tx() they join its transaction.
+ */
+
+export type SqlValue = null | number | bigint | string | Uint8Array;
+type Row = Record<string, unknown>;
+
+const TURSO_URL = process.env.TURSO_DATABASE_URL?.trim() || "";
+export const usingTurso = () => Boolean(TURSO_URL);
 
 const DB_PATH = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "justshipitanon.db");
 
 /**
- * Where first-run generated passwords go in production: an owner-only file next to the database,
- * not the server log (logs are often kept for months or shipped to other services).
+ * Local backend only: where a first-run generated password goes. An owner-only file next to the
+ * database, not the server log (logs are often kept for months or shipped to other services).
  * Deleted as soon as the studio admin sets their own password (actions/auth.ts).
  */
 export const INITIAL_PASSWORDS_FILE = path.join(path.dirname(DB_PATH), "initial-passwords.txt");
 
 const SCHEMA = `
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
   email TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -146,6 +158,14 @@ CREATE TABLE IF NOT EXISTS emails (
 -- The Outbox pages newest-first and counts by status; without these it reads every stored email body.
 CREATE INDEX IF NOT EXISTS idx_emails_created ON emails(created_at);
 CREATE INDEX IF NOT EXISTS idx_emails_status ON emails(status);
+
+-- Rate-limit counters (lib/rate-limit.ts). Kept in the database so every server instance shares them.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 `;
 
 /** Columns added after the first release. Each is applied once, to databases that don't have it yet. */
@@ -156,6 +176,8 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   // The open checkout's link and start time, so a second "Pay" click reuses it instead of opening another.
   ["invoices", "checkout_url", "ALTER TABLE invoices ADD COLUMN checkout_url TEXT"],
   ["invoices", "checkout_created_at", "ALTER TABLE invoices ADD COLUMN checkout_created_at INTEGER"],
+  // Held while one "Pay" click opens a checkout, so a second click (on any server) waits for it.
+  ["invoices", "checkout_lock_until", "ALTER TABLE invoices ADD COLUMN checkout_lock_until INTEGER"],
   // Set for generated passwords: the user has to choose their own before using the app.
   ["users", "must_change_password", "ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0"],
   // The Google account (OpenID "sub") this user signs in with, set at their first Google sign-in.
@@ -163,16 +185,28 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   ["users", "google_email", "ALTER TABLE users ADD COLUMN google_email TEXT"],
 ];
 
-function migrate(db: DatabaseSync) {
-  for (const [table, column, ddl] of COLUMN_MIGRATIONS) {
-    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-    if (!cols.some((c) => c.name === column)) db.exec(ddl);
-  }
-  // Needs the column above. One Google account can belong to one user only (NULLs don't clash).
-  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)");
+/* ---------------- backends ---------------- */
+
+/** Runs statements on one connection (or inside one transaction). */
+interface Conn {
+  all(sql: string, params: SqlValue[]): Promise<Row[]>;
+  run(sql: string, params: SqlValue[]): Promise<{ changes: number; id: number }>;
 }
 
-function open(): DatabaseSync {
+interface Backend extends Conn {
+  /** Runs schema statements, in one round trip where the backend allows. */
+  script(stmts: string[]): Promise<void>;
+  /** Runs `fn` in a write transaction: committed if it returns, rolled back if it throws. */
+  transaction<T>(fn: (conn: Conn) => Promise<T>): Promise<T>;
+}
+
+/**
+ * Local file. node:sqlite is synchronous and has one connection, so a transaction would otherwise
+ * swallow statements from other requests that run while it awaits. Statements outside a
+ * transaction wait for it to finish, and transactions queue behind each other.
+ */
+async function localBackend(): Promise<Backend> {
+  const { DatabaseSync } = await import("node:sqlite");
   // Owner-only: the file holds password hashes and session data. (The folder mode applies only
   // when we create it; SQLite gives the -wal/-shm files the same permissions as the database.)
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true, mode: 0o700 });
@@ -182,31 +216,122 @@ function open(): DatabaseSync {
   } catch {
     // Not supported on this filesystem (e.g. Windows); nothing more to do.
   }
-  db.exec(SCHEMA);
-  // IMMEDIATE takes the write lock up front, so two processes starting together can't both seed or migrate.
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    migrate(db);
-    const { n } = db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number };
-    if (n === 0) seed(db);
-    db.exec("COMMIT");
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
-  return db;
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+
+  const runSync = (sql: string, params: SqlValue[]) => {
+    const r = db.prepare(sql).run(...params);
+    return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
+  };
+  // Rows come back with a null prototype; spread them into plain objects so they serialize to Client Components.
+  const allSync = (sql: string, params: SqlValue[]): Row[] => db.prepare(sql).all(...params).map((r) => ({ ...r }));
+  const direct: Conn = {
+    all: async (sql, params) => allSync(sql, params),
+    run: async (sql, params) => runSync(sql, params),
+  };
+
+  // `busy` is checked and the statement run in one synchronous step, so nothing can slip in between.
+  let busy = false;
+  let chain: Promise<unknown> = Promise.resolve(); // the last queued transaction
+  const outside = async <R>(f: () => R): Promise<R> => {
+    while (busy) await chain.catch(() => {});
+    return f();
+  };
+
+  return {
+    all: (sql, params) => outside(() => allSync(sql, params)),
+    run: (sql, params) => outside(() => runSync(sql, params)),
+    script: (stmts) => outside(() => stmts.forEach((s) => db.exec(s))),
+    transaction<T>(fn: (conn: Conn) => Promise<T>): Promise<T> {
+      const next = chain.catch(() => {}).then(async () => {
+        busy = true;
+        // IMMEDIATE takes the write lock up front, so another process can't write in between.
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const out = await fn(direct);
+          db.exec("COMMIT");
+          return out;
+        } catch (e) {
+          db.exec("ROLLBACK");
+          throw e;
+        } finally {
+          busy = false;
+        }
+      });
+      chain = next;
+      return next;
+    },
+  };
+}
+
+/** Turso, over HTTPS. Uses the web build of the client: plain fetch, nothing native. */
+async function tursoBackend(): Promise<Backend> {
+  const { createClient } = await import("@libsql/client/web");
+  const client = createClient({ url: TURSO_URL, authToken: process.env.TURSO_AUTH_TOKEN?.trim() || undefined });
+
+  type Exec = (stmt: { sql: string; args: SqlValue[] }) => Promise<import("@libsql/client/web").ResultSet>;
+  const conn = (exec: Exec): Conn => ({
+    all: async (sql, args) => {
+      const rs = await exec({ sql, args });
+      return rs.rows.map((r) => Object.fromEntries(rs.columns.map((c, i) => [c, r[i]])));
+    },
+    run: async (sql, args) => {
+      const rs = await exec({ sql, args });
+      return { changes: rs.rowsAffected, id: Number(rs.lastInsertRowid ?? 0) };
+    },
+  });
+
+  return {
+    ...conn((s) => client.execute(s)),
+    script: async (stmts) => void (await client.batch(stmts, "write")),
+    async transaction<T>(fn: (conn: Conn) => Promise<T>): Promise<T> {
+      const t = await client.transaction("write");
+      try {
+        const out = await fn(conn((s) => t.execute(s)));
+        await t.commit();
+        return out;
+      } finally {
+        t.close(); // rolls back if not committed
+      }
+    },
+  };
+}
+
+/* ---------------- first start ---------------- */
+
+async function setUp(db: Backend) {
+  // Comment lines stripped first, so a ";" inside a comment can't split a statement.
+  const stmts = SCHEMA.replace(/^\s*--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean);
+  await db.script(stmts);
+  // One transaction, so two servers starting together can't both migrate or both seed.
+  await db.transaction(async (c) => {
+    for (const [table, column, ddl] of COLUMN_MIGRATIONS) {
+      const cols = await c.all(`PRAGMA table_info(${table})`, []);
+      if (!cols.some((col) => col.name === column)) await c.run(ddl, []);
+    }
+    // Needs the column above. One Google account can belong to one user only (NULLs don't clash).
+    await c.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)", []);
+    const [{ n }] = (await c.all("SELECT COUNT(*) AS n FROM users", [])) as { n: number }[];
+    if (Number(n) === 0) await seed(c);
+  });
 }
 
 /**
  * First run: create the studio admin, and nothing else (no demo accounts or sample data).
- * The password comes from ADMIN_PASSWORD, or is generated and written to INITIAL_PASSWORDS_FILE
- * (owner-only, never the log); a generated one must be changed at first login.
+ * The password comes from ADMIN_PASSWORD. Without it, a local install generates one and writes it
+ * to INITIAL_PASSWORDS_FILE (owner-only, never the log) to be changed at first login; a Turso
+ * install has no file anyone could read, so it refuses to start instead.
  */
-function seed(db: DatabaseSync) {
+async function seed(c: Conn) {
   const adminEmail = process.env.ADMIN_EMAIL?.trim() || "admin@justshipitanon.dev";
   let password = process.env.ADMIN_PASSWORD;
   let mustChange = 0;
   if (!password) {
+    if (usingTurso()) {
+      throw new Error(
+        "The database is empty and ADMIN_PASSWORD is not set. Set ADMIN_EMAIL and ADMIN_PASSWORD for the first start, " +
+          "so the studio login can be created (you can change the password from Account afterwards).",
+      );
+    }
     password = randomBytes(12).toString("base64url");
     mustChange = 1;
     fs.writeFileSync(INITIAL_PASSWORDS_FILE, `${adminEmail}  ${password}\n`, { flag: "a", mode: 0o600 });
@@ -216,43 +341,45 @@ function seed(db: DatabaseSync) {
         "Set ADMIN_EMAIL and ADMIN_PASSWORD before the first start to skip this.",
     );
   }
-  db.prepare(
+  await c.run(
     "INSERT INTO users (email, name, company, password_hash, role, created_at, must_change_password) VALUES (?, ?, ?, ?, 'admin', ?, ?)",
-  ).run(adminEmail, "Studio Admin", null, hashPasswordSync(password), Date.now(), mustChange);
+    [adminEmail, "Studio Admin", null, hashPasswordSync(password), Date.now(), mustChange],
+  );
 }
 
 // Opened lazily (first query), and kept on globalThis so dev hot-reloads reuse one connection.
-const g = globalThis as unknown as { __jsiaDb?: DatabaseSync };
-export function getDb(): DatabaseSync {
-  return (g.__jsiaDb ??= open());
-}
-
-type Row = Record<string, unknown>;
-
-/** Rows come back with a null prototype; spread them into plain objects so they serialize to Client Components. */
-export function all<T = Row>(sql: string, ...params: SQLInputValue[]): T[] {
-  return getDb().prepare(sql).all(...params).map((r) => ({ ...r }) as T);
-}
-
-export function get<T = Row>(sql: string, ...params: SQLInputValue[]): T | undefined {
-  const r = getDb().prepare(sql).get(...params);
-  return r ? ({ ...r } as T) : undefined;
-}
-
-export function run(sql: string, ...params: SQLInputValue[]) {
-  const r = getDb().prepare(sql).run(...params);
-  return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
-}
-
-export function tx<T>(fn: () => T): T {
-  const db = getDb();
-  db.exec("BEGIN");
-  try {
-    const out = fn();
-    db.exec("COMMIT");
-    return out;
-  } catch (e) {
-    db.exec("ROLLBACK");
+// A failed start isn't cached: the next query tries again.
+const g = globalThis as unknown as { __jsiaDb?: Promise<Backend> };
+function backend(): Promise<Backend> {
+  return (g.__jsiaDb ??= (async () => {
+    const db = await (usingTurso() ? tursoBackend() : localBackend());
+    await setUp(db);
+    return db;
+  })().catch((e) => {
+    g.__jsiaDb = undefined;
     throw e;
-  }
+  }));
+}
+
+/* ---------------- queries ---------------- */
+
+const inTx = new AsyncLocalStorage<Conn>();
+const conn = async (): Promise<Conn> => inTx.getStore() ?? (await backend());
+
+export async function all<T = Row>(sql: string, ...params: SqlValue[]): Promise<T[]> {
+  return (await (await conn()).all(sql, params)) as T[];
+}
+
+export async function get<T = Row>(sql: string, ...params: SqlValue[]): Promise<T | undefined> {
+  return (await all<T>(sql, ...params))[0];
+}
+
+export async function run(sql: string, ...params: SqlValue[]) {
+  return (await conn()).run(sql, params);
+}
+
+/** Runs `fn` in one transaction. all/get/run called inside it (at any depth) join it. Nested calls share the outer one. */
+export async function tx<T>(fn: () => Promise<T>): Promise<T> {
+  if (inTx.getStore()) return fn();
+  return (await backend()).transaction((c) => inTx.run(c, fn));
 }

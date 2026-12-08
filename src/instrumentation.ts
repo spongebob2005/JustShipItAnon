@@ -8,6 +8,15 @@ export function register() {
     );
   }
 
+  // Serverless hosts have no lasting disk: a local SQLite file there would be wiped at random,
+  // taking clients, projects and invoices with it.
+  if (process.env.VERCEL && !process.env.TURSO_DATABASE_URL?.trim()) {
+    throw new Error(
+      "On Vercel the database must be Turso: set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN. " +
+        "A local SQLite file there lives on a temporary disk and would lose every client, project and invoice.",
+    );
+  }
+
   // Payments on, but against Dodo's test environment: a client could "pay" a real invoice with a
   // test card and it would be marked paid with no money received. Opt in explicitly for staging.
   const paymentsOn = Boolean(process.env.DODO_PAYMENTS_API_KEY && process.env.DODO_PAYMENTS_PRODUCT_ID);

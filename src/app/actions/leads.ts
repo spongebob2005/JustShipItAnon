@@ -44,11 +44,11 @@ export async function submitBrief(_: FormState, formData: FormData): Promise<For
     [`brief:email:${d.email.toLowerCase()}`, BRIEFS_PER_EMAIL],
     ip ? [`brief:ip:${ip}`, BRIEFS_PER_IP] : ["brief:all", BRIEFS_IF_NO_IP],
   ];
-  const wait = longestWait(limits);
+  const wait = await longestWait(limits);
   if (wait) return { error: waitMessage(wait), fields: raw };
-  hitAll(limits);
+  await hitAll(limits);
 
-  const { id } = run(
+  const { id } = await run(
     "INSERT INTO leads (name, email, company, project_type, budget, timeline, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     d.name, d.email, d.company || null, d.project_type || null, d.budget || null, d.timeline || null, d.details, Date.now(),
   );
@@ -61,7 +61,7 @@ export async function setLeadStatus(formData: FormData) {
   await requireUser("admin");
   const id = Number(formData.get("id"));
   const status = z.enum(LEAD_STATUSES).parse(formData.get("status"));
-  run("UPDATE leads SET status = ? WHERE id = ?", status, id);
+  await run("UPDATE leads SET status = ? WHERE id = ?", status, id);
   revalidatePath("/admin/leads");
   revalidatePath("/admin");
 }
@@ -69,19 +69,19 @@ export async function setLeadStatus(formData: FormData) {
 /** Turn a lead into a client account; returns a one-time password to hand over. */
 export async function convertLead(_: FormState, formData: FormData): Promise<FormState> {
   await requireUser("admin");
-  const lead = get<Lead>("SELECT * FROM leads WHERE id = ?", Number(formData.get("id")));
+  const lead = await get<Lead>("SELECT * FROM leads WHERE id = ?", Number(formData.get("id")));
   if (!lead) return { error: "Lead not found." };
   if (lead.converted_user_id) return { error: "This lead already has a client account." };
-  if (get("SELECT id FROM users WHERE email = ?", lead.email)) return { error: `An account for ${lead.email} already exists.` };
+  if (await get("SELECT id FROM users WHERE email = ?", lead.email)) return { error: `An account for ${lead.email} already exists.` };
 
   const password = generatePassword();
   const passwordHash = await hashPassword(password);
-  tx(() => {
-    const { id } = run(
+  await tx(async () => {
+    const { id } = await run(
       "INSERT INTO users (email, name, company, password_hash, role, created_at, must_change_password) VALUES (?, ?, ?, ?, 'client', ?, 1)",
       lead.email, lead.name, lead.company, passwordHash, Date.now(),
     );
-    run("UPDATE leads SET status = 'won', converted_user_id = ? WHERE id = ?", id, lead.id);
+    await run("UPDATE leads SET status = 'won', converted_user_id = ? WHERE id = ?", id, lead.id);
   });
   revalidatePath("/admin/leads");
   revalidatePath("/admin/clients");
