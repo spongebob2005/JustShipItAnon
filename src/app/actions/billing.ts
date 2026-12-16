@@ -2,7 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { appUrl, paymentsEnabled } from "@/lib/config";
+import type { Currency } from "dodopayments/resources/misc";
+import { appUrl, currency, paymentsEnabled } from "@/lib/config";
 import { get, run } from "@/lib/db";
 import { invoiceFor } from "@/lib/queries";
 import { dodo, settlePayment } from "@/lib/payments";
@@ -91,6 +92,10 @@ async function checkoutTarget(invoiceId: number): Promise<string> {
   const base = await appUrl();
   const session = await dodo().checkoutSessions.create({
     product_cart: [{ product_id: process.env.DODO_PAYMENTS_PRODUCT_ID!, quantity: 1, amount: inv.amount_cents }],
+    // Charge in the invoice's currency. Otherwise Dodo bills in the client's local currency (₹ for an
+    // Indian address) and settlePayment, which checks the amount in CURRENCY, would never mark it paid.
+    billing_currency: currency() as Currency,
+    feature_flags: { allow_currency_selection: false },
     customer: { email: inv.client_email, name: inv.client_name },
     metadata: { invoice_id: String(inv.id) },
     return_url: `${base}${invoicePage}?checkout=return`,
