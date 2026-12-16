@@ -33,6 +33,10 @@ export function register() {
     console.warn("[email] Only one of GMAIL_ADDRESS and GMAIL_APP_PASSWORD is set, so no email is sent (outbox mode). Set both.");
   }
 
+  if (Boolean(process.env.BREVO_API_KEY?.trim()) !== Boolean(process.env.BREVO_SENDER?.trim())) {
+    console.warn("[email] Only one of BREVO_API_KEY and BREVO_SENDER is set, so Brevo isn't used. Set both.");
+  }
+
   if (process.env.ADMIN_PASSWORD) {
     console.warn(
       "[security] ADMIN_PASSWORD is still set. It's only used to create the studio login on an empty database, and that " +

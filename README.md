@@ -101,7 +101,9 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `DODO_PAYMENTS_ALLOW_TEST_MODE` | staging only | `1` lets a production build run payments in test mode |
 | `GMAIL_ADDRESS` | email | A Gmail account to send from, if you have no domain. Needs `GMAIL_APP_PASSWORD` too |
 | `GMAIL_APP_PASSWORD` | email | A Google app password for that account (needs 2-Step Verification) |
-| `RESEND_API_KEY` | email | Sends through Resend instead (needs a verified domain). With neither, emails are only kept on **Studio > Outbox** |
+| `BREVO_API_KEY` | email | Sends through Brevo's free plan, no domain needed. Needs `BREVO_SENDER` too |
+| `BREVO_SENDER` | email | An address verified in Brevo; replies go there |
+| `RESEND_API_KEY` | email | Sends through Resend instead (needs a verified domain). With none of these, emails are only kept on **Studio > Outbox** |
 | `EMAIL_FROM` | email | e.g. `JustShipItAnon <hello@yourdomain.com>`, on a domain verified in Resend |
 | `STUDIO_NOTIFY_EMAIL` | optional | Where studio alerts go (comma-separated). Default: every admin account |
 
@@ -129,6 +131,9 @@ DODO_PAYMENTS_ENVIRONMENT=test_mode
 
 GMAIL_ADDRESS=
 GMAIL_APP_PASSWORD=
+# or Brevo's free plan:
+BREVO_API_KEY=
+BREVO_SENDER=
 # or, with a domain verified in Resend:
 RESEND_API_KEY=
 EMAIL_FROM="Your Studio <hello@yourstudio.com>"
@@ -167,10 +172,11 @@ Good to know:
 
 ### Email
 
-Two ways to send, and nothing leaves the server until one is set: every email is shown on **Studio > Outbox** exactly as it would arrive.
+Three ways to send, and nothing leaves the server until one is set: every email is shown on **Studio > Outbox** exactly as it would arrive.
 
 - **Gmail, no domain needed.** Make a Gmail account for the studio, turn on 2-Step Verification, create an app password at <https://myaccount.google.com/apppasswords>, and set `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`. Emails come from that address. Gmail allows about 500 a day.
-- **Resend, with your own domain.** Verify the domain in Resend, then set `RESEND_API_KEY` and `EMAIL_FROM`. Used instead of Gmail when both are set.
+- **Brevo, no domain needed.** Sign up for Brevo's free plan (300 emails a day), verify a sender address under **Senders**, create an API key under **SMTP & API**, and set `BREVO_API_KEY` and `BREVO_SENDER`. Without a domain, Brevo may send from one of its own addresses under your studio's name; replies still go to `BREVO_SENDER`. Gmail is used instead when both are set.
+- **Resend, with your own domain.** Verify the domain in Resend, then set `RESEND_API_KEY` and `EMAIL_FROM`. Used instead of the others when set.
 
 | Event | Client gets | Studio gets |
 |---|---|---|

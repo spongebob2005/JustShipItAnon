@@ -31,11 +31,23 @@ export const gmailAccount = () => {
 };
 
 /**
- * How email goes out: "resend" (RESEND_API_KEY, needs a verified domain), "gmail" (GMAIL_ADDRESS and
- * GMAIL_APP_PASSWORD), or "outbox", which only records it on /admin/outbox. Resend wins if both are set.
+ * Brevo's free plan (300 emails a day) with no domain: BREVO_SENDER is an address verified in Brevo
+ * (Senders). Brevo swaps a free-mail sender like @gmail.com for one of its own addresses so the email
+ * passes Gmail/Yahoo checks, so replies are pointed back at BREVO_SENDER.
  */
-export const emailMode = (): "resend" | "gmail" | "outbox" =>
-  process.env.RESEND_API_KEY ? "resend" : gmailAccount() ? "gmail" : "outbox";
+export const brevoAccount = () => {
+  const apiKey = process.env.BREVO_API_KEY?.trim();
+  const sender = process.env.BREVO_SENDER?.trim();
+  return apiKey && sender ? { apiKey, sender } : null;
+};
+
+/**
+ * How email goes out: "resend" (RESEND_API_KEY, needs a verified domain), "gmail" (GMAIL_ADDRESS and
+ * GMAIL_APP_PASSWORD), "brevo" (BREVO_API_KEY and BREVO_SENDER), or "outbox", which only records it on
+ * /admin/outbox. When several are set, the first in that order wins.
+ */
+export const emailMode = (): "resend" | "gmail" | "brevo" | "outbox" =>
+  process.env.RESEND_API_KEY ? "resend" : gmailAccount() ? "gmail" : brevoAccount() ? "brevo" : "outbox";
 
 /** Gmail only sends as the signed-in account, so in Gmail mode the sender is always that address. */
 export const emailFrom = () => {

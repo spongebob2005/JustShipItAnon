@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { emailFrom, emailMode, gmailAccount } from "./config";
+import { brevoAccount, emailFrom, emailMode, gmailAccount } from "./config";
 import { run } from "./db";
 
 export type EmailMessage = { to: string; subject: string; text: string; html: string };
@@ -59,7 +59,9 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
     return;
   }
   try {
-    if (emailMode() === "gmail") await sendWithGmail(msg);
+    const mode = emailMode();
+    if (mode === "gmail") await sendWithGmail(msg);
+    else if (mode === "brevo") await sendWithBrevo(msg);
     else await sendWithResend(msg);
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -77,6 +79,28 @@ async function sendWithResend(msg: EmailMessage) {
     body: JSON.stringify({ from: emailFrom(), to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text }),
   });
   if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
+
+/**
+ * Brevo's transactional API. It takes one body type per request, so only the HTML goes (Brevo derives
+ * the plain-text part). Replies go to the verified sender, since Brevo may rewrite the From address.
+ */
+async function sendWithBrevo(msg: EmailMessage) {
+  const account = brevoAccount();
+  if (!account) throw new Error("BREVO_API_KEY and BREVO_SENDER are not both set");
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: { "api-key": account.apiKey, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      sender: { name: "JustShipItAnon", email: account.sender },
+      replyTo: { email: account.sender, name: "JustShipItAnon" },
+      to: [{ email: msg.to }],
+      subject: msg.subject,
+      htmlContent: msg.html,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Brevo ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 
 // One SMTP transport per server instance, made on first send (nodemailer is only loaded in Gmail mode).

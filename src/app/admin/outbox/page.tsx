@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ListFilters, Pager } from "@/components/list-controls";
 import { Badge, Empty, PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { emailMode, gmailAccount, paymentsEnabled } from "@/lib/config";
+import { brevoAccount, emailMode, gmailAccount, paymentsEnabled } from "@/lib/config";
 import { all, get } from "@/lib/db";
 import { ago } from "@/lib/format";
 import { likeAny, pageQuery, type SearchParams, toPage } from "@/lib/paging";
@@ -31,7 +31,13 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
   const mode = emailMode();
   const live = mode !== "outbox";
   const emailHint =
-    mode === "resend" ? "sending through Resend" : mode === "gmail" ? `sending from ${gmailAccount()?.user}` : "set the Gmail or Resend settings to send for real";
+    mode === "resend"
+      ? "sending through Resend"
+      : mode === "gmail"
+        ? `sending from ${gmailAccount()?.user}`
+        : mode === "brevo"
+          ? `sending through Brevo, replies to ${brevoAccount()?.sender}`
+          : "set the Gmail, Brevo or Resend settings to send for real";
 
   return (
     <>
