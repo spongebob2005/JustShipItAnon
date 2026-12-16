@@ -113,6 +113,8 @@ const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/
     TURSO_DATABASE_URL: "",
     TURSO_AUTH_TOKEN: "",
     RESEND_API_KEY: "",
+    GMAIL_ADDRESS: "",
+    GMAIL_APP_PASSWORD: "",
     DODO_PAYMENTS_API_KEY: "",
     GOOGLE_CLIENT_ID: "",
     ADMIN_DISABLE_2FA: "",

@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { emailFrom, emailMode } from "./config";
+import { emailFrom, emailMode, gmailAccount } from "./config";
 import { run } from "./db";
 
 export type EmailMessage = { to: string; subject: string; text: string; html: string };
@@ -59,12 +59,8 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
     return;
   }
   try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: emailFrom(), to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text }),
-    });
-    if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (emailMode() === "gmail") await sendWithGmail(msg);
+    else await sendWithResend(msg);
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     console.error("[email] send failed:", error);
@@ -72,6 +68,36 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
     return;
   }
   await record("sent");
+}
+
+async function sendWithResend(msg: EmailMessage) {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: emailFrom(), to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text }),
+  });
+  if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
+
+// One SMTP transport per server instance, made on first send (nodemailer is only loaded in Gmail mode).
+let gmailTransport: import("nodemailer").Transporter | null = null;
+
+/** Gmail's SMTP server with an app password. Short timeouts, so a stuck connection can't hold a function open. */
+async function sendWithGmail(msg: EmailMessage) {
+  const account = gmailAccount();
+  if (!account) throw new Error("GMAIL_ADDRESS and GMAIL_APP_PASSWORD are not both set");
+  if (!gmailTransport) {
+    const nodemailer = await import("nodemailer");
+    gmailTransport = nodemailer.createTransport({
+      service: "gmail",
+      auth: account,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+    });
+  }
+  const info = await gmailTransport.sendMail({ from: emailFrom(), to: msg.to, subject: msg.subject, text: msg.text, html: msg.html });
+  if (info.rejected?.length) throw new Error(`Gmail refused the recipient ${msg.to}`);
 }
 
 /** Queue emails to go out after the response, so clicks never wait on the email provider. */

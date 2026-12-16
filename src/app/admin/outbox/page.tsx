@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ListFilters, Pager } from "@/components/list-controls";
 import { Badge, Empty, PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { emailMode, paymentsEnabled } from "@/lib/config";
+import { emailMode, gmailAccount, paymentsEnabled } from "@/lib/config";
 import { all, get } from "@/lib/db";
 import { ago } from "@/lib/format";
 import { likeAny, pageQuery, type SearchParams, toPage } from "@/lib/paging";
@@ -28,14 +28,17 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
   ]);
   const page = toPage(emails, totalRow?.n ?? 0, query);
   const count = (s: string) => statusRows.find((r) => r.status === s)?.n ?? 0;
-  const live = emailMode() === "resend";
+  const mode = emailMode();
+  const live = mode !== "outbox";
+  const emailHint =
+    mode === "resend" ? "sending through Resend" : mode === "gmail" ? `sending from ${gmailAccount()?.user}` : "set the Gmail or Resend settings to send for real";
 
   return (
     <>
       <PageHeader kicker="Notifications" title="Outbox" />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Email" value={live ? "Live" : "Outbox mode"} hint={live ? "sending through Resend" : "set RESEND_API_KEY to send for real"} />
+        <Stat label="Email" value={live ? "Live" : "Outbox mode"} hint={emailHint} />
         <Stat label="Online payments" value={paymentsEnabled() ? "On" : "Off"} hint={paymentsEnabled() ? `Dodo Payments · ${process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ? "live" : "test mode"}` : "set the DODO_PAYMENTS_ keys to turn on"} />
         <Stat label="Failed sends" value={count("failed")} hint={`${count("sent")} sent · ${count("logged")} outbox only`} accent={count("failed") > 0} />
       </div>

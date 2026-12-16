@@ -99,7 +99,9 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `DODO_PAYMENTS_WEBHOOK_KEY` | payments | Webhook signing secret |
 | `DODO_PAYMENTS_ENVIRONMENT` | payments | `test_mode` (default) or `live_mode`. A production server won't start in test mode, because test cards would mark real invoices paid |
 | `DODO_PAYMENTS_ALLOW_TEST_MODE` | staging only | `1` lets a production build run payments in test mode |
-| `RESEND_API_KEY` | email | Without it, emails are only kept on **Studio > Outbox** |
+| `GMAIL_ADDRESS` | email | A Gmail account to send from, if you have no domain. Needs `GMAIL_APP_PASSWORD` too |
+| `GMAIL_APP_PASSWORD` | email | A Google app password for that account (needs 2-Step Verification) |
+| `RESEND_API_KEY` | email | Sends through Resend instead (needs a verified domain). With neither, emails are only kept on **Studio > Outbox** |
 | `EMAIL_FROM` | email | e.g. `JustShipItAnon <hello@yourdomain.com>`, on a domain verified in Resend |
 | `STUDIO_NOTIFY_EMAIL` | optional | Where studio alerts go (comma-separated). Default: every admin account |
 
@@ -125,6 +127,9 @@ DODO_PAYMENTS_PRODUCT_ID=
 DODO_PAYMENTS_ENVIRONMENT=test_mode
 # DODO_PAYMENTS_ALLOW_TEST_MODE=1   # staging servers only
 
+GMAIL_ADDRESS=
+GMAIL_APP_PASSWORD=
+# or, with a domain verified in Resend:
 RESEND_API_KEY=
 EMAIL_FROM="Your Studio <hello@yourstudio.com>"
 # STUDIO_NOTIFY_EMAIL=you@yourstudio.com
@@ -160,9 +165,12 @@ Good to know:
 - **Duplicates are harmless.** If the same payment is reported twice, the client is emailed once.
 - **Sales tax:** Dodo is a merchant of record and may add tax on top. An invoice counts as paid when the payment covers at least its amount.
 
-### Email with Resend
+### Email
 
-Set `RESEND_API_KEY` and `EMAIL_FROM` after verifying your domain in Resend. Until then nothing leaves the server: every email is shown on **Studio > Outbox** exactly as it would arrive.
+Two ways to send, and nothing leaves the server until one is set: every email is shown on **Studio > Outbox** exactly as it would arrive.
+
+- **Gmail, no domain needed.** Make a Gmail account for the studio, turn on 2-Step Verification, create an app password at <https://myaccount.google.com/apppasswords>, and set `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`. Emails come from that address. Gmail allows about 500 a day.
+- **Resend, with your own domain.** Verify the domain in Resend, then set `RESEND_API_KEY` and `EMAIL_FROM`. Used instead of Gmail when both are set.
 
 | Event | Client gets | Studio gets |
 |---|---|---|
