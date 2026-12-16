@@ -4,20 +4,35 @@
   JustShipItAnon — "shipping manifest" design language.
   Warm paper, heavy ink, one safety-orange signal colour, mono labels like a freight tag.
 */
+/*
+  Light and dark palettes. Each colour is light-dark(<light>, <dark>); the browser picks one from
+  color-scheme. "System" (no data-theme on <html>) follows the OS; the theme toggle sets
+  data-theme="light" or "dark" to override it. Dark mode is the same manifest at night: ink-black
+  paper, warm off-white ink, the same signal orange.
+*/
 :root {
-  --paper: #f2eee4;
-  --paper-2: #e9e3d5;
-  --card: #fbf9f4;
-  --ink: #141311;
-  --ink-2: #3b3833;
-  --muted: #77716a;
-  --line: #d6cfbf;
+  color-scheme: light dark;
+  --paper: light-dark(#f2eee4, #141311);
+  --paper-2: light-dark(#e9e3d5, #1d1b18);
+  --card: light-dark(#fbf9f4, #201e1a);
+  --ink: light-dark(#141311, #f2eee4);
+  --ink-2: light-dark(#3b3833, #d3cdc1);
+  --muted: light-dark(#77716a, #9d968a);
+  --line: light-dark(#d6cfbf, #3a3630);
   --signal: #ff4f00;
   --signal-ink: #ffffff;
-  --good: #1f7a4d;
-  --warn: #b26a00;
-  --bad: #c0332b;
-  --info: #2457c5;
+  --good: light-dark(#1f7a4d, #4cc38a);
+  --warn: light-dark(#b26a00, #e5a54b);
+  --bad: light-dark(#c0332b, #f0756c);
+  --info: light-dark(#2457c5, #7aa2ff);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -257,6 +272,11 @@ textarea.input {
 }
 
 @media print {
+  /* Paper is white: print the light palette even when the screen is dark. */
+  :root,
+  :root[data-theme="dark"] {
+    color-scheme: light;
+  }
   .no-print {
     display: none !important;
   }
