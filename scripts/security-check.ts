@@ -8,6 +8,7 @@
  * Exits non-zero if anything fails, so it can gate a deploy or run in CI.
  */
 import { buildCsp, createNonce, safeRedirectPath, securityHeaders } from "../src/lib/security";
+import { base32Decode, base32Encode, newTotpSecret, totpCode, verifyTotp } from "../src/lib/totp";
 
 const args = process.argv.slice(2);
 const offline = args.includes("--offline");
@@ -45,6 +46,24 @@ for (const [input, expected] of [
   check(got === expected, `${JSON.stringify(input)} → ${JSON.stringify(expected)}`, `got ${JSON.stringify(got)}`);
 }
 check(safeRedirectPath(["/admin"], HOME) === HOME, "non-string values fall back");
+
+section("Authenticator-app codes (RFC 6238)");
+{
+  // RFC 6238 appendix B: SHA-1 key "12345678901234567890"; the 8-digit codes end in these 6 digits.
+  const rfc = base32Encode(Buffer.from("12345678901234567890"));
+  for (const [seconds, code] of [[59, "287082"], [1111111109, "081804"], [1234567890, "005924"], [2000000000, "279037"]] as const) {
+    check(totpCode(rfc, Math.floor(seconds / 30)) === code, `T=${seconds} → ${code}`, `got ${totpCode(rfc, Math.floor(seconds / 30))}`);
+  }
+  const secret = newTotpSecret();
+  check(base32Decode(secret).length === 20 && base32Encode(base32Decode(secret)) === secret, "secrets are 160 bits and round-trip");
+  const now = 1_700_000_000_000;
+  const step = Math.floor(now / 30_000);
+  check(verifyTotp(secret, totpCode(secret, step), null, now) === step, "the current code is accepted");
+  check(verifyTotp(secret, totpCode(secret, step - 1), null, now) === step - 1, "the previous code is accepted (clock drift)");
+  check(verifyTotp(secret, totpCode(secret, step - 2), null, now) === null, "a code two steps old is refused");
+  check(verifyTotp(secret, totpCode(secret, step), step, now) === null, "a code can't be used twice");
+  check(verifyTotp(secret, "12345", null, now) === null && verifyTotp(secret, "abcdef", null, now) === null, "malformed codes are refused");
+}
 
 section("Content-Security-Policy builder");
 const nonce = createNonce();

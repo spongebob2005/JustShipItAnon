@@ -12,7 +12,10 @@ import { safeRedirectPath } from "@/lib/security";
  */
 export async function GET(request: NextRequest) {
   if (!googleEnabled()) redirect("/login?error=google_off");
-  const link = request.nextUrl.searchParams.get("link") === "1" && Boolean(await getUser());
+  const me = await getUser();
+  // The studio account never uses Google (see the callback).
+  if (me?.role === "admin") redirect("/account");
+  const link = request.nextUrl.searchParams.get("link") === "1" && Boolean(me);
   const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "");
   const { url, flow } = startGoogleFlow(`${await appUrl()}/api/auth/google/callback`, next, link);
   (await cookies()).set(GOOGLE_COOKIE, encodeFlow(flow), {

@@ -28,6 +28,13 @@ export function register() {
     );
   }
 
+  if (process.env.ADMIN_PASSWORD) {
+    console.warn(
+      "[security] ADMIN_PASSWORD is still set. It's only used to create the studio login on an empty database, and that " +
+        "password must be changed at first sign-in. Once you've signed in and chosen your own, delete ADMIN_PASSWORD from the host's settings.",
+    );
+  }
+
   if (!process.env.TRUSTED_PROXY_HOPS) {
     console.warn(
       "[security] TRUSTED_PROXY_HOPS is not set, so visitor IPs are treated as unknown and per-IP rate limits are off " +

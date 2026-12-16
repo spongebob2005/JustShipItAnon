@@ -166,6 +166,14 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   reset_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
+
+-- A sign-in that passed the password step and now waits for an authenticator-app code.
+CREATE TABLE IF NOT EXISTS login_challenges (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 /** Columns added after the first release. Each is applied once, to databases that don't have it yet. */
@@ -183,6 +191,11 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   // The Google account (OpenID "sub") this user signs in with, set at their first Google sign-in.
   ["users", "google_sub", "ALTER TABLE users ADD COLUMN google_sub TEXT"],
   ["users", "google_email", "ALTER TABLE users ADD COLUMN google_email TEXT"],
+  // Two-step sign-in (studio account): the authenticator-app secret once confirmed, one being set up,
+  // and the last 30-second step a code was used for (so a code works once).
+  ["users", "totp_secret", "ALTER TABLE users ADD COLUMN totp_secret TEXT"],
+  ["users", "totp_pending", "ALTER TABLE users ADD COLUMN totp_pending TEXT"],
+  ["users", "totp_last_step", "ALTER TABLE users ADD COLUMN totp_last_step INTEGER"],
 ];
 
 /* ---------------- backends ---------------- */
@@ -324,7 +337,9 @@ async function setUp(db: Backend) {
 async function seed(c: Conn) {
   const adminEmail = process.env.ADMIN_EMAIL?.trim() || "admin@justshipitanon.dev";
   let password = process.env.ADMIN_PASSWORD;
-  let mustChange = 0;
+  // Always a temporary password: one from ADMIN_PASSWORD sits in the host's settings, so it's replaced
+  // at first sign-in and the setting can then be deleted.
+  const mustChange = 1;
   if (!password) {
     if (usingTurso()) {
       throw new Error(
@@ -333,7 +348,6 @@ async function seed(c: Conn) {
       );
     }
     password = randomBytes(12).toString("base64url");
-    mustChange = 1;
     fs.writeFileSync(INITIAL_PASSWORDS_FILE, `${adminEmail}  ${password}\n`, { flag: "a", mode: 0o600 });
     console.log(
       `[setup] Created the studio login ${adminEmail}. Its first-login password is in ${INITIAL_PASSWORDS_FILE} ` +

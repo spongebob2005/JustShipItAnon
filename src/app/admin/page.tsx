@@ -22,6 +22,13 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         <Link href="/admin/projects/new" className="btn btn-signal">+ New project</Link>
       </PageHeader>
 
+      {!user.two_step && (
+        <p role="alert" className="mb-6 border-2 border-signal bg-signal/10 px-4 py-3 text-sm font-semibold">
+          Two-step sign-in is off, so your password alone opens this dashboard.{" "}
+          <Link href="/account" className="underline underline-offset-2 hover:text-signal">Turn it on in Account →</Link>
+        </p>
+      )}
+
       <div className="mb-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label="Active projects" value={stats.active} />
         <Stat label="Waiting on clients" value={stats.awaitingReview} hint="deliverables in review" />

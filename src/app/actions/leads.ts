@@ -7,7 +7,7 @@ import { get, run, tx } from "@/lib/db";
 import { leadCode } from "@/lib/format";
 import { hashPassword } from "@/lib/password";
 import { notifyNewLead } from "@/lib/notify";
-import { clientIp, hitAll, type Limit, longestWait, waitMessage } from "@/lib/rate-limit";
+import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
 import { LEAD_STATUSES, type FormState, type Lead } from "@/lib/types";
 
 const Brief = z.object({
@@ -44,9 +44,8 @@ export async function submitBrief(_: FormState, formData: FormData): Promise<For
     [`brief:email:${d.email.toLowerCase()}`, BRIEFS_PER_EMAIL],
     ip ? [`brief:ip:${ip}`, BRIEFS_PER_IP] : ["brief:all", BRIEFS_IF_NO_IP],
   ];
-  const wait = await longestWait(limits);
+  const wait = await consume(limits);
   if (wait) return { error: waitMessage(wait), fields: raw };
-  await hitAll(limits);
 
   const { id } = await run(
     "INSERT INTO leads (name, email, company, project_type, budget, timeline, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

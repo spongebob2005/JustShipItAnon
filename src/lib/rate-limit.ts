@@ -18,16 +18,6 @@ async function sweep(now: number) {
   await run("DELETE FROM rate_limits WHERE reset_at <= ?", now);
 }
 
-/** How many seconds `key` must wait, or 0 if it is under its limit (or null, meaning no key). Doesn't count anything. */
-export async function retryAfter(key: string | null, limit: Limit): Promise<number> {
-  return longestWait([[key, limit]]);
-}
-
-/** Records one hit against `key` (a null key is skipped). */
-export async function hit(key: string | null, limit: Limit) {
-  await hitAll([[key, limit]]);
-}
-
 export async function reset(key: string) {
   await run("DELETE FROM rate_limits WHERE key = ?", keyHash(key));
 }
@@ -54,38 +44,36 @@ export async function clientIp(): Promise<string | null> {
   return chain.length >= hops ? chain[chain.length - hops] : null;
 }
 
-/** Records a hit against every key: count an action under all the limits it falls under. */
-export async function hitAll(entries: [key: string | null, limit: Limit][]) {
+/**
+ * Counts this attempt against every key first, then says whether it may go ahead: the longest wait
+ * among counters now over their limit, or 0. Counting before deciding is what makes parallel bursts
+ * honest: with check-then-count, 40 simultaneous guesses all saw an empty counter and all ran.
+ * Each counter is bumped and read back in one atomic statement (a null key is skipped).
+ */
+export async function consume(entries: [key: string | null, limit: Limit][]): Promise<number> {
   const now = Date.now();
-  for (const [key, { windowMs }] of entries) {
+  let wait = 0;
+  for (const [key, { limit, windowMs }] of entries) {
     if (key === null) continue;
     // A new or expired window starts over at 1; otherwise count up. (Both CASEs read the old row.)
-    await run(
+    const [row] = await all<{ count: number; reset_at: number }>(
       `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
        ON CONFLICT (key) DO UPDATE SET
          count = CASE WHEN reset_at <= ? THEN 1 ELSE count + 1 END,
-         reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END`,
+         reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END
+       RETURNING count, reset_at`,
       keyHash(key), now + windowMs, now, now,
     );
+    if (row && Number(row.count) > limit) wait = Math.max(wait, Math.ceil((Number(row.reset_at) - now) / 1000));
   }
   await sweep(now);
+  return wait;
 }
 
-/** The longest wait across several limits, or 0 if none is exceeded. One query for all of them. */
-export async function longestWait(entries: [key: string | null, limit: Limit][]): Promise<number> {
-  const keyed = entries.filter((e): e is [string, Limit] => e[0] !== null).map(([key, limit]) => [keyHash(key), limit] as const);
-  if (!keyed.length) return 0;
-  const now = Date.now();
-  const rows = await all<{ key: string; count: number; reset_at: number }>(
-    `SELECT key, count, reset_at FROM rate_limits WHERE reset_at > ? AND key IN (${keyed.map(() => "?").join(", ")})`,
-    now, ...keyed.map(([k]) => k),
-  );
-  let wait = 0;
-  for (const [k, { limit }] of keyed) {
-    const b = rows.find((r) => r.key === k);
-    if (b && b.count >= limit) wait = Math.max(wait, Math.ceil((b.reset_at - now) / 1000));
-  }
-  return wait;
+/** Takes back one counted attempt (e.g. the IP counter after a successful login). */
+export async function refund(key: string | null) {
+  if (key === null) return;
+  await run("UPDATE rate_limits SET count = MAX(count - 1, 0) WHERE key = ?", keyHash(key));
 }
 
 export const waitMessage = (seconds: number) =>

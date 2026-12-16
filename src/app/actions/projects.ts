@@ -8,7 +8,7 @@ import { get, run, tx } from "@/lib/db";
 import { canAccessProject, logActivity } from "@/lib/queries";
 import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type Invoice, type Milestone } from "@/lib/types";
 import { projectStatus } from "@/lib/format";
-import { hit, type Limit, retryAfter } from "@/lib/rate-limit";
+import { consume, type Limit } from "@/lib/rate-limit";
 import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid, notifyInvoiceSent, notifyMessage } from "@/lib/notify";
 
 const optDate = z
@@ -210,16 +210,14 @@ export async function postMessage(formData: FormData) {
   const body = z.string().trim().min(1).max(5000).parse(formData.get("body"));
 
   const postKey = `msg:user:${user.id}`;
-  if (await retryAfter(postKey, MESSAGES_PER_USER)) throw new Error("You're sending messages too quickly. Wait a few minutes and try again.");
-  await hit(postKey, MESSAGES_PER_USER);
+  if (await consume([[postKey, MESSAGES_PER_USER]])) throw new Error("You're sending messages too quickly. Wait a few minutes and try again.");
 
   await run("INSERT INTO messages (project_id, user_id, body, created_at) VALUES (?, ?, ?, ?)", projectId, user.id, body, Date.now());
   await run("UPDATE projects SET updated_at = ? WHERE id = ?", Date.now(), projectId);
   refresh(projectId);
 
   const emailKey = `msg:email:${projectId}:${user.id}`;
-  if (await retryAfter(emailKey, MESSAGE_EMAILS_PER_THREAD)) return;
-  await hit(emailKey, MESSAGE_EMAILS_PER_THREAD);
+  if (await consume([[emailKey, MESSAGE_EMAILS_PER_THREAD]])) return;
   await notifyMessage(projectId, user.role, user.name, body);
 }
 

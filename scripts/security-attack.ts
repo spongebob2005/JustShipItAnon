@@ -1,0 +1,334 @@
+/**
+ * Attack checks: break-in attempts against a real production build of this app.
+ *
+ *   npm run security:attack      # builds, then runs this
+ *
+ * Starts `next start` on a spare port with a throwaway database in the OS temp folder (your data/
+ * folder and any Turso database are never touched), plays an admin and three clients, tries the
+ * things an attacker would, and exits non-zero if any check fails. It never contacts a deployed site.
+ */
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { currentStep, totpCode } from "../src/lib/totp";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const PORT = Number(process.env.ATTACK_PORT ?? 3199);
+const BASE = `http://localhost:${PORT}`;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "jsia-attack-"));
+const DB_PATH = path.join(TMP, "attack.db");
+const ADMIN = { email: "admin@attack.test", seeded: "Seeded-admin-pass-1", pw: "Chosen-admin-pass-2" };
+
+/* ------------------------------------------------------------ tiny browser */
+
+const manifestFile = path.join(ROOT, ".next/server/server-reference-manifest.json");
+if (!fs.existsSync(manifestFile)) throw new Error("No production build found. Run `npm run security:attack`, which builds first.");
+const ACTION: Record<string, string> = Object.fromEntries(
+  Object.entries(JSON.parse(fs.readFileSync(manifestFile, "utf8")).node as Record<string, { exportedName: string }>).map(([id, v]) => [v.exportedName, id]),
+);
+
+class Jar {
+  c: Record<string, string> = {};
+  expires: Record<string, string> = {};
+  header() {
+    return Object.entries(this.c).map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+  take(res: Response) {
+    for (const sc of res.headers.getSetCookie()) {
+      const [kv, ...attrs] = sc.split(";");
+      const i = kv.indexOf("=");
+      const k = kv.slice(0, i).trim(), v = kv.slice(i + 1).trim();
+      const exp = attrs.find((a) => /^\s*expires=/i.test(a))?.split("=")[1];
+      if (!v || (exp && new Date(exp).getTime() < Date.now())) delete this.c[k];
+      else {
+        this.c[k] = v;
+        if (exp) this.expires[k] = exp;
+      }
+    }
+  }
+  clone() {
+    const j = new Jar();
+    j.c = { ...this.c };
+    return j;
+  }
+}
+
+type Reply = { status: number; text: string; redirect: string | null };
+const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}`;
+
+/** Calls a server action exactly as the browser does. `withState` for (prevState, formData) actions. */
+async function act(name: string, fields: Record<string, string | number>, o: { jar?: Jar; page?: string; withState?: boolean; origin?: string } = {}): Promise<Reply> {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(`_1_${k}`, String(v));
+  fd.append("0", JSON.stringify(o.withState ? [{}, "$K1"] : ["$K1"])); // root last: React resolves it on arrival
+  const res = await fetch(BASE + (o.page ?? "/"), {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "Next-Action": ACTION[name],
+      Accept: "text/x-component",
+      Origin: o.origin ?? BASE,
+      "x-forwarded-for": randomIp(),
+      ...(o.jar ? { Cookie: o.jar.header() } : {}),
+    },
+    body: fd,
+  });
+  o.jar?.take(res);
+  return { status: res.status, text: await res.text(), redirect: res.headers.get("x-action-redirect") };
+}
+
+async function page(p: string, jar?: Jar) {
+  const res = await fetch(BASE + p, { redirect: "manual", headers: jar ? { Cookie: jar.header() } : {} });
+  jar?.take(res);
+  return { status: res.status, location: res.headers.get("location"), text: await res.text() };
+}
+
+const login = (email: string, password: string, jar = new Jar()) =>
+  act("login", { email, password }, { jar, page: "/login", withState: true }).then((r) => ({ jar, r }));
+const errorOf = (r: Reply) => r.text.match(/"error":"([^"]+)"/)?.[1] ?? "";
+
+/* ------------------------------------------------------------ reporting */
+
+let failures = 0;
+const section = (t: string) => console.log(`\n\x1b[1m${t}\x1b[0m`);
+function check(ok: boolean, name: string, detail = "") {
+  if (!ok) failures++;
+  console.log(`  ${ok ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗"} ${name}${detail ? ` (${detail})` : ""}\x1b[0m`);
+}
+
+/* ------------------------------------------------------------ server */
+
+const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT)], {
+  cwd: ROOT,
+  env: {
+    ...process.env,
+    NODE_ENV: "production",
+    APP_URL: BASE,
+    DATABASE_PATH: DB_PATH,
+    ADMIN_EMAIL: ADMIN.email,
+    ADMIN_PASSWORD: ADMIN.seeded,
+    TRUSTED_PROXY_HOPS: "1",
+    TURSO_DATABASE_URL: "",
+    TURSO_AUTH_TOKEN: "",
+    RESEND_API_KEY: "",
+    DODO_PAYMENTS_API_KEY: "",
+    GOOGLE_CLIENT_ID: "",
+    ADMIN_DISABLE_2FA: "",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let serverLog = "";
+server.stdout.on("data", (d) => (serverLog += d));
+server.stderr.on("data", (d) => (serverLog += d));
+const stop = () => {
+  server.kill();
+  fs.rmSync(TMP, { recursive: true, force: true });
+};
+
+async function main() {
+  for (let i = 0; ; i++) {
+    try {
+      if ((await fetch(BASE + "/login")).ok) break;
+    } catch {}
+    if (i > 60) throw new Error(`Server didn't start:\n${serverLog}`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  // The app creates its database on the first query (the first sign-in), so open it lazily.
+  let db: DatabaseSync | null = null;
+  const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true })).prepare(sql).get(...p) as T;
+
+  /* ---------- admin first sign-in ---------- */
+  section("Studio account");
+  const first = await login(ADMIN.email, ADMIN.seeded);
+  check(/\/account\?setup=1/.test(first.r.redirect ?? ""), "the password from ADMIN_PASSWORD must be replaced at first sign-in", first.r.redirect ?? "no redirect");
+  check((await page("/admin", first.jar)).status === 307, "…and /admin waits until it is");
+  await act("changePassword", { current: ADMIN.seeded, next: ADMIN.pw, confirm: ADMIN.pw }, { jar: first.jar, page: "/account", withState: true });
+  const admin = first.jar;
+  check((await page("/admin", admin)).status === 200, "after choosing a password, the admin dashboard opens");
+  const adminCookieExpiry = new Date(admin.expires.jsia_session ?? 0).getTime() - Date.now();
+  check(adminCookieExpiry > 0 && adminCookieExpiry <= 12 * 3_600_000 + 60_000, "admin sessions last 12 hours at most", `${(adminCookieExpiry / 3_600_000).toFixed(1)} h`);
+
+  /* ---------- setup: clients, project, invoice, deliverable ---------- */
+  async function makeClient(name: string, email: string) {
+    const r = await act("createClient", { name, email, company: "" }, { jar: admin, page: "/admin/clients", withState: true });
+    const temp = r.text.match(/"secret":"([^"]+)"/)?.[1] ?? "";
+    const { jar } = await login(email, temp);
+    const pw = `Client-pass-${name}-123`;
+    await act("changePassword", { current: temp, next: pw, confirm: pw }, { jar, page: "/account", withState: true });
+    return { jar, id: Number(q("SELECT id FROM users WHERE email = ?", email).id), email, pw };
+  }
+  const A = await makeClient("Alice", "alice@attack.test");
+  const B = await makeClient("Bob", "bob@attack.test");
+  await act("createProject", { name: "Alice site", client_id: A.id, status: "building", milestones: "Design\nBuild" }, { jar: admin, page: "/admin/projects/new" });
+  const pid = Number(q("SELECT id FROM projects WHERE client_id = ?", A.id).id);
+  await act("createInvoice", { project_id: pid, title: "Deposit", amount: "500", send: "on" }, { jar: admin, page: `/admin/projects/${pid}` });
+  const inv = Number(q("SELECT id FROM invoices WHERE project_id = ?", pid).id);
+  await act("shipDeliverable", { project_id: pid, title: "Homepage", url: "https://example.com", notes: "v1" }, { jar: admin, page: `/admin/projects/${pid}` });
+  const del = Number(q("SELECT id FROM deliverables WHERE project_id = ?", pid).id);
+  check(Boolean(pid && inv && del), "test data created");
+
+  /* ---------- the admin area is invisible ---------- */
+  section("The admin area is invisible to everyone else");
+  for (const p of ["/admin", "/admin/clients", "/admin/outbox", `/admin/projects/${pid}`]) {
+    check((await page(p)).status === 404, `stranger: ${p} is "not found"`);
+    check((await page(p, B.jar)).status === 404, `client: ${p} is "not found"`);
+  }
+  for (const p of ["/portal", "/account", `/invoices/${inv}`]) {
+    const r = await page(p);
+    check(r.status === 307 && /\/login/.test(r.location ?? ""), `stranger: ${p} asks to sign in`);
+  }
+
+  /* ---------- one client, another's data ---------- */
+  section("Clients only see their own work");
+  for (const p of [`/portal/projects/${pid}`, `/invoices/${inv}`]) {
+    const r = await page(p, B.jar);
+    check(r.status === 404 && !r.text.includes("Alice site"), `bob can't open alice's ${p}`, String(r.status));
+  }
+  {
+    const before = Number(q("SELECT COUNT(*) AS n FROM messages").n);
+    await act("postMessage", { project_id: pid, body: "hi from bob" }, { jar: B.jar, page: "/portal" });
+    check(Number(q("SELECT COUNT(*) AS n FROM messages").n) === before, "bob can't post in alice's thread");
+    await act("reviewDeliverable", { id: del, decision: "approved" }, { jar: B.jar, page: "/portal" });
+    check(q("SELECT status FROM deliverables WHERE id = ?", del).status === "in_review", "bob can't approve alice's deliverable");
+  }
+
+  /* ---------- studio-only actions ---------- */
+  section("Studio-only actions refuse clients and strangers");
+  const snapshot = () =>
+    JSON.stringify([
+      q("SELECT name, status, client_id FROM projects WHERE id = ?", pid),
+      q("SELECT status, amount_cents FROM invoices WHERE id = ?", inv),
+      q("SELECT (SELECT COUNT(*) FROM invoices) i, (SELECT COUNT(*) FROM deliverables) d, (SELECT COUNT(*) FROM milestones) m, (SELECT COUNT(*) FROM users) u"),
+      q("SELECT password_hash FROM users WHERE id = ?", B.id),
+      q("SELECT totp_pending FROM users WHERE role = 'admin'"),
+    ]);
+  const attempts: [string, Record<string, string | number>, boolean?][] = [
+    ["setInvoiceStatus", { id: inv, status: "paid" }],
+    ["deleteInvoice", { id: inv }],
+    ["createInvoice", { project_id: pid, title: "Fake", amount: "1", send: "on" }],
+    ["updateProject", { id: pid, name: "pwned", client_id: B.id, status: "done" }],
+    ["deleteProject", { id: pid }],
+    ["addMilestone", { project_id: pid, title: "x" }],
+    ["shipDeliverable", { project_id: pid, title: "evil", url: "https://evil.test" }],
+    ["deleteDeliverable", { id: del }],
+    ["createClient", { name: "Mallory", email: "mallory@attack.test" }, true],
+    ["resetClientPassword", { id: B.id }, true],
+    ["convertLead", { id: 1 }, true],
+    ["startTwoStep", {}, true],
+  ];
+  for (const [who, jar] of [["alice (own project)", A.jar], ["bob", B.jar], ["stranger", undefined]] as const) {
+    let unchanged = 0;
+    for (const [name, fields, withState] of attempts) {
+      const before = snapshot();
+      await act(name, fields, { jar, page: "/portal", withState });
+      if (snapshot() === before) unchanged++;
+      else check(false, `${who}: ${name} changed something`);
+    }
+    check(unchanged === attempts.length, `${who}: all ${attempts.length} studio actions change nothing`);
+  }
+
+  /* ---------- CSRF, XSS ---------- */
+  section("Forged requests and injected scripts");
+  {
+    const before = Number(q("SELECT COUNT(*) AS n FROM messages").n);
+    await act("postMessage", { project_id: pid, body: "csrf" }, { jar: A.jar, page: "/portal", origin: "https://evil.example" });
+    check(Number(q("SELECT COUNT(*) AS n FROM messages").n) === before, "an action posted from another site is refused");
+    const payload = `<img src=x onerror=alert(1)><script>alert(2)</script>`;
+    await act("postMessage", { project_id: pid, body: payload }, { jar: A.jar, page: "/portal" });
+    await act("updateProfile", { name: payload, company: payload }, { jar: A.jar, page: "/account", withState: true });
+    const html = (await page(`/admin/projects/${pid}`, admin)).text;
+    check(!html.includes("<script>alert(2)</script>") && !html.includes("<img src=x onerror"), "messages and names render as text, not HTML");
+  }
+
+  /* ---------- sessions ---------- */
+  section("Sessions");
+  {
+    const res = await fetch(BASE + "/login", {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Next-Action": ACTION.login, Accept: "text/x-component", Origin: BASE, "x-forwarded-for": randomIp() },
+      body: (() => {
+        const f = new FormData();
+        f.append("_1_email", A.email);
+        f.append("_1_password", A.pw);
+        f.append("0", '[{},"$K1"]');
+        return f;
+      })(),
+    });
+    const cookie = res.headers.getSetCookie().find((c) => c.startsWith("jsia_session=")) ?? "";
+    check(/HttpOnly/i.test(cookie) && /SameSite=lax/i.test(cookie) && /Secure/i.test(cookie), "session cookie is HttpOnly, SameSite=Lax and Secure");
+    const { jar } = await login(A.email, A.pw);
+    const copy = jar.clone();
+    await act("logout", {}, { jar, page: "/portal" });
+    check((await page("/portal", copy)).status !== 200, "a session stops working after logout");
+  }
+
+  /* ---------- password guessing ---------- */
+  section("Password guessing");
+  {
+    let blockedAt = 0;
+    for (let i = 1; i <= 12 && !blockedAt; i++) if (/Too many attempts/.test(errorOf((await login(B.email, `wrong-${i}`)).r))) blockedAt = i;
+    check(blockedAt > 0 && blockedAt <= 9, "one account is blocked after 8 wrong guesses, whatever the IP", `blocked at try ${blockedAt}`);
+    check(/Too many attempts/.test(errorOf((await login(B.email, B.pw)).r)), "…including the right password from a new browser while blocked");
+
+    const C = await makeClient("Carol", "carol@attack.test");
+    const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => login(C.email, `burst-${i}`)));
+    const checked = burst.filter(({ r }) => /don't match/.test(errorOf(r))).length;
+    check(checked <= 9, "40 simultaneous guesses are held to the same limit", `${checked} of 40 were checked`);
+
+    const unknown = errorOf((await login("nobody@attack.test", "x")).r);
+    const wrong = errorOf((await login(A.email, "x")).r);
+    check(unknown === wrong, "the same message for an unknown email and a wrong password");
+  }
+
+  /* ---------- two-step sign-in ---------- */
+  section("Two-step sign-in");
+  {
+    await act("startTwoStep", {}, { jar: admin, page: "/account", withState: true });
+    const secret = String(q("SELECT totp_pending AS s FROM users WHERE role = 'admin'").s);
+    check(/^[A-Z2-7]{32}$/.test(secret), "setup creates a 160-bit secret");
+    await act("confirmTwoStep", { code: "000000" }, { jar: admin, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "a wrong code doesn't turn it on");
+    await act("confirmTwoStep", { code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === secret, "the right code turns it on");
+
+    const pw = await login(ADMIN.email, ADMIN.pw);
+    check(/"step":"code"/.test(pw.r.text) && !pw.jar.c.jsia_session, "the right password alone doesn't sign in: it asks for a code");
+    const noCookie = await act("login", { code: totpCode(secret, currentStep() + 1) }, { page: "/login", withState: true });
+    check(/timed out/.test(errorOf(noCookie)), "a code without the password step first is refused");
+    const bad = await act("login", { code: "123456" }, { jar: pw.jar, page: "/login", withState: true });
+    check(/didn't work/.test(errorOf(bad)) && !pw.jar.c.jsia_session, "a wrong code is refused");
+    const code = totpCode(secret, currentStep() + 1); // the next step's code is inside the ±1 window
+    const good = await act("login", { code }, { jar: pw.jar, page: "/login", withState: true });
+    check(Boolean(pw.jar.c.jsia_session) && /\/admin/.test(good.redirect ?? ""), "password + the right code signs in");
+
+    const again = await login(ADMIN.email, ADMIN.pw);
+    const replay = await act("login", { code }, { jar: again.jar, page: "/login", withState: true });
+    check(!again.jar.c.jsia_session && /didn't work/.test(errorOf(replay)), "the same code can't be used twice");
+  }
+
+  /* ---------- public form ---------- */
+  section("Public brief form");
+  {
+    const before = Number(q("SELECT COUNT(*) AS n FROM leads").n);
+    const details = "We need a website for our bakery with online ordering please.";
+    await Promise.all(Array.from({ length: 20 }, () => act("submitBrief", { name: "Spam", email: "victim@attack.test", details }, { page: "/start", withState: true })));
+    const made = Number(q("SELECT COUNT(*) AS n FROM leads").n) - before;
+    check(made <= 2, "20 simultaneous briefs for one email make at most 2 (so at most 2 emails to that inbox)", `${made} made`);
+  }
+
+  (db as DatabaseSync | null)?.close();
+}
+
+main()
+  .catch((e) => {
+    failures++;
+    console.error("\n\x1b[31mThe attack run crashed:\x1b[0m", e);
+  })
+  .finally(() => {
+    stop();
+    console.log(failures ? `\n\x1b[31m${failures} check(s) failed.\x1b[0m` : "\n\x1b[32mAll attack checks passed.\x1b[0m");
+    process.exit(failures ? 1 : 0);
+  });

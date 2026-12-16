@@ -3,7 +3,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import { cookies } from "next/headers";
 import {
   createSession,
   currentDeviceHash,
@@ -16,9 +18,10 @@ import {
   trustThisDevice,
 } from "@/lib/auth";
 import { get, INITIAL_PASSWORDS_FILE, run, usingTurso } from "@/lib/db";
-import { clientIp, hit, hitAll, type Limit, longestWait, reset, retryAfter, waitMessage } from "@/lib/rate-limit";
+import { clientIp, consume, type Limit, refund, reset, waitMessage } from "@/lib/rate-limit";
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
 import { safeRedirectPath } from "@/lib/security";
+import { newTotpSecret, verifyTotp } from "@/lib/totp";
 import type { FormState, Role } from "@/lib/types";
 
 // Hash of a random string; compared against when the email is unknown so timing doesn't leak which emails exist.
@@ -34,25 +37,35 @@ const LOGIN_PER_TRUSTED_DEVICE: Limit = { limit: 8, windowMs: 15 * 60_000 };
 const LOGIN_PER_IP: Limit = { limit: 30, windowMs: 15 * 60_000 };
 // Wrong "current password" guesses on /account, so a stolen session can't brute-force its way to a password change.
 const PASSWORD_CHECKS_PER_USER: Limit = { limit: 8, windowMs: 15 * 60_000 };
+// Wrong authenticator-app codes, per account: 5 in 15 minutes is far below the 1-in-a-million odds of a guess.
+const CODE_CHECKS_PER_USER: Limit = { limit: 5, windowMs: 15 * 60_000 };
+// A sign-in waiting for its code lasts 5 minutes and allows 5 tries.
+const CHALLENGE_MS = 5 * 60_000;
+const CHALLENGE_TRIES = 5;
+const CHALLENGE_COOKIE = "jsia_2fa";
+const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
 export async function login(_: FormState, formData: FormData): Promise<FormState> {
+  if (formData.has("code")) return finishWithCode(formData);
   const email = String(formData.get("email") ?? "").trim().slice(0, 200);
   const password = String(formData.get("password") ?? "").slice(0, MAX_PASSWORD_LENGTH);
   if (!email || !password) return { error: "Enter your email and password.", fields: { email } };
 
-  const user = await get<{ id: number; password_hash: string; role: Role; must_change_password: number }>(
-    "SELECT id, password_hash, role, must_change_password FROM users WHERE email = ?",
+  const user = await get<{ id: number; password_hash: string; role: Role; must_change_password: number; totp_secret: string | null }>(
+    "SELECT id, password_hash, role, must_change_password, totp_secret FROM users WHERE email = ?",
     email,
   );
   const device = await currentDeviceHash();
   const ip = await clientIp();
-  const counterKey =
-    user && (await isTrustedDevice(device, user.id))
-      ? `login:device:${device}:${user.id}`
-      : `login:acct:${email.toLowerCase()}`;
-  const counter: [string, Limit] = [counterKey, counterKey.startsWith("login:device:") ? LOGIN_PER_TRUSTED_DEVICE : LOGIN_PER_ACCOUNT];
-  const limits: [string | null, Limit][] = [counter, [ip && `login:ip:${ip}`, LOGIN_PER_IP]];
-  const wait = await longestWait(limits);
+  // Always one trusted-device lookup, account or not, so timing doesn't reveal which emails exist.
+  const trusted = await isTrustedDevice(device, user?.id ?? 0);
+  const counterKey = user && trusted ? `login:device:${device}:${user.id}` : `login:acct:${email.toLowerCase()}`;
+  const ipKey = ip && `login:ip:${ip}`;
+  // Counted before the password is checked, so a burst of parallel guesses can't all slip under the limit.
+  const wait = await consume([
+    [counterKey, user && trusted ? LOGIN_PER_TRUSTED_DEVICE : LOGIN_PER_ACCOUNT],
+    [ipKey, LOGIN_PER_IP],
+  ]);
   if (wait) return { error: waitMessage(wait), fields: { email } };
 
   let ok: boolean;
@@ -61,21 +74,91 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
     const usable = user && user.password_hash !== NO_PASSWORD;
     ok = (await verifyPassword(password, usable ? user.password_hash : DUMMY_HASH)) && Boolean(usable);
   } catch (e) {
-    if (e instanceof PasswordChecksBusy) return { error: "Lots of sign-ins right now. Try again in a few seconds.", fields: { email } };
+    if (e instanceof PasswordChecksBusy) {
+      // Turned away unchecked: don't hold it against the account.
+      await refund(counterKey);
+      await refund(ipKey);
+      return { error: "Lots of sign-ins right now. Try again in a few seconds.", fields: { email } };
+    }
     throw e;
   }
-  if (!user || !ok) {
-    await hitAll(limits);
-    return { error: "That email and password don't match.", fields: { email } };
-  }
+  if (!user || !ok) return { error: "That email and password don't match.", fields: { email } };
+  // The right password: this attempt shouldn't count against the account or a shared IP.
+  await reset(counterKey);
+  await refund(ipKey);
   // Upgrade older (bcrypt) hashes now that we have the password.
   if (needsRehash(user.password_hash)) await run("UPDATE users SET password_hash = ? WHERE id = ?", await hashPassword(password), user.id);
 
-  await reset(counterKey);
-  await createSession(user.id);
+  if (user.totp_secret && process.env.ADMIN_DISABLE_2FA !== "1") {
+    // Password right; now the authenticator-app code. Nothing is signed in until that's right too.
+    const token = crypto.randomBytes(32).toString("base64url");
+    await run("DELETE FROM login_challenges WHERE expires_at < ? OR user_id = ?", Date.now(), user.id);
+    await run("INSERT INTO login_challenges (token_hash, user_id, expires_at) VALUES (?, ?, ?)", sha256(token), user.id, Date.now() + CHALLENGE_MS);
+    (await cookies()).set(CHALLENGE_COOKIE, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: CHALLENGE_MS / 1000,
+    });
+    return { step: "code", fields: { email } };
+  }
+  if (user.totp_secret) console.warn(`[security] ADMIN_DISABLE_2FA=1: user ${user.id} signed in without a two-step code.`);
+  await startSignedInSession(user, formData);
+}
+
+/** Signs the user in on this browser and sends them on (to set a password first, if theirs is temporary). */
+async function startSignedInSession(user: { id: number; role: Role; must_change_password: number }, formData: FormData): Promise<never> {
+  await createSession(user.id, user.role);
   await trustThisDevice(user.id);
   if (user.must_change_password) redirect(PASSWORD_SETUP_PATH);
   redirect(safeRedirectPath(formData.get("next"), homeFor(user.role)));
+}
+
+/** Second step of a two-step sign-in: the 6-digit code from the authenticator app. */
+async function finishWithCode(formData: FormData): Promise<FormState> {
+  const jar = await cookies();
+  const token = jar.get(CHALLENGE_COOKIE)?.value;
+  const expired: FormState = { error: "That sign-in timed out. Enter your email and password again." };
+  if (!token) return expired;
+  const challenge = await get<{ user_id: number; attempts: number }>(
+    "SELECT user_id, attempts FROM login_challenges WHERE token_hash = ? AND expires_at > ?",
+    sha256(token), Date.now(),
+  );
+  if (!challenge) {
+    jar.delete(CHALLENGE_COOKIE);
+    return expired;
+  }
+  const user = await get<{ id: number; role: Role; must_change_password: number; totp_secret: string | null; totp_last_step: number | null }>(
+    "SELECT id, role, must_change_password, totp_secret, totp_last_step FROM users WHERE id = ?",
+    challenge.user_id,
+  );
+  if (!user?.totp_secret) return expired;
+
+  const codeKey = `2fa:user:${user.id}`;
+  const wait = await consume([[codeKey, CODE_CHECKS_PER_USER]]);
+  if (wait) return { error: waitMessage(wait), step: "code" };
+  const { changes } = await run(
+    "UPDATE login_challenges SET attempts = attempts + 1 WHERE token_hash = ? AND attempts < ?",
+    sha256(token), CHALLENGE_TRIES,
+  );
+  if (!changes) {
+    await run("DELETE FROM login_challenges WHERE token_hash = ?", sha256(token));
+    jar.delete(CHALLENGE_COOKIE);
+    return { error: "Too many wrong codes. Enter your email and password again." };
+  }
+
+  const step = verifyTotp(user.totp_secret, String(formData.get("code") ?? ""), user.totp_last_step);
+  // Recorded only if no other request used this or a later code first: each code signs in once.
+  const used =
+    step !== null &&
+    (await run("UPDATE users SET totp_last_step = ? WHERE id = ? AND (totp_last_step IS NULL OR totp_last_step < ?)", step, user.id, step)).changes > 0;
+  if (!used) return { error: "That code didn't work. Check the app and try the current code.", step: "code" };
+
+  await reset(codeKey);
+  await run("DELETE FROM login_challenges WHERE token_hash = ?", sha256(token));
+  jar.delete(CHALLENGE_COOKIE);
+  return startSignedInSession(user, formData);
 }
 
 export async function logout() {
@@ -101,7 +184,7 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const checkKey = `pwcheck:${user.id}`;
-  const wait = await retryAfter(checkKey, PASSWORD_CHECKS_PER_USER);
+  const wait = await consume([[checkKey, PASSWORD_CHECKS_PER_USER]]);
   if (wait) return { error: waitMessage(wait) };
 
   const row = await get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id);
@@ -115,10 +198,7 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
     if (e instanceof PasswordChecksBusy) return { error: "The server is busy. Try again in a few seconds." };
     throw e;
   }
-  if (!matches) {
-    await hit(checkKey, PASSWORD_CHECKS_PER_USER);
-    return { error: "Current password is wrong." };
-  }
+  if (!matches) return { error: "Current password is wrong." };
   await reset(checkKey);
   if (parsed.data.next === parsed.data.current) return { error: "Choose a password different from your current one." };
 
@@ -128,7 +208,7 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   if (user.role === "admin" && !usingTurso()) fs.rmSync(INITIAL_PASSWORDS_FILE, { force: true });
   // Sign out every other device (anyone holding an old session loses it) and give this browser a fresh session.
   await endAllSessions(user.id);
-  await createSession(user.id);
+  await createSession(user.id, user.role);
   if (user.must_change_password) redirect(homeFor(user.role));
   if (settingFirstPassword) return { ok: true, message: "Password set. You can now sign in with your email and password, or with Google." };
   return { ok: true, message: "Password updated. Every other device has been signed out." };
@@ -157,4 +237,50 @@ export async function unlinkGoogle(): Promise<FormState> {
   await run("UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ?", user.id);
   revalidatePath("/account");
   return { ok: true, message: "Google disconnected. Sign in with your email and password from now on." };
+}
+
+/* ---------------- two-step sign-in (studio account) ---------------- */
+
+const codeField = (formData: FormData) => String(formData.get("code") ?? "");
+
+/** Starts setting up an authenticator app: a fresh secret, shown on Account as a QR code until confirmed. */
+export async function startTwoStep(): Promise<FormState> {
+  const user = await requireUser("admin");
+  await run("UPDATE users SET totp_pending = ? WHERE id = ?", newTotpSecret(), user.id);
+  revalidatePath("/account");
+  return { ok: true };
+}
+
+/** Finishes setup once the app shows a working code, so nobody is locked out by a mis-scanned QR code. */
+export async function confirmTwoStep(_: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser("admin");
+  const wait = await consume([[`2fa:user:${user.id}`, CODE_CHECKS_PER_USER]]);
+  if (wait) return { error: waitMessage(wait) };
+  const row = await get<{ totp_pending: string | null }>("SELECT totp_pending FROM users WHERE id = ?", user.id);
+  if (!row?.totp_pending) return { error: "Start the setup again." };
+  const step = verifyTotp(row.totp_pending, codeField(formData), null);
+  if (step === null) return { error: "That code didn't work. Check the app shows JustShipItAnon and try the current code." };
+  await run("UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ? WHERE id = ?", step, user.id);
+  await reset(`2fa:user:${user.id}`);
+  revalidatePath("/account");
+  revalidatePath("/admin");
+  return { ok: true, message: "Two-step sign-in is on. You'll need a code from the app every time you sign in." };
+}
+
+/** Turns two-step sign-in off; needs a current code, so a stolen session alone can't. */
+export async function disableTwoStep(_: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser("admin");
+  const wait = await consume([[`2fa:user:${user.id}`, CODE_CHECKS_PER_USER]]);
+  if (wait) return { error: waitMessage(wait) };
+  const row = await get<{ totp_secret: string | null; totp_last_step: number | null }>(
+    "SELECT totp_secret, totp_last_step FROM users WHERE id = ?",
+    user.id,
+  );
+  if (!row?.totp_secret) return { error: "Two-step sign-in is already off." };
+  if (verifyTotp(row.totp_secret, codeField(formData), row.totp_last_step) === null) return { error: "That code didn't work." };
+  await run("UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = ?", user.id);
+  await reset(`2fa:user:${user.id}`);
+  revalidatePath("/account");
+  revalidatePath("/admin");
+  return { ok: true, message: "Two-step sign-in is off." };
 }

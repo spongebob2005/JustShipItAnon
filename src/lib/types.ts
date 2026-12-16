@@ -13,6 +13,8 @@ export type User = {
   google_email?: string | null;
   /** 0 for accounts that only sign in with Google (no password set yet). */
   has_password?: number;
+  /** 1 when sign-in also needs an authenticator-app code. */
+  two_step?: number;
 };
 
 export const PROJECT_STATUSES = ["intake", "building", "review", "shipped", "paused"] as const;
@@ -120,7 +122,17 @@ export type Lead = {
 };
 
 /** `fields` echoes submitted values back so React's post-action form reset doesn't wipe what the user typed. */
-export type FormState = { ok?: boolean; error?: string; message?: string; secret?: string; fields?: Record<string, string> } | undefined;
+export type FormState =
+  | {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+      secret?: string;
+      fields?: Record<string, string>;
+      /** Sign-in passed the password step and now needs an authenticator-app code. */
+      step?: "code";
+    }
+  | undefined;
 
 export type EmailLog = {
   id: number;

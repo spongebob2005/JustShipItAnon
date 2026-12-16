@@ -1,12 +1,14 @@
 import crypto from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { get, run } from "./db";
 import type { Role, User } from "./types";
 
 export const SESSION_COOKIE = "jsia_session";
 const SESSION_DAYS = 30;
+// The studio account can do everything, so a forgotten tab or stolen cookie is good for half a day at most.
+const ADMIN_SESSION_HOURS = 12;
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
@@ -22,9 +24,9 @@ export function generatePassword() {
   return chars.match(/.{4}/g)!.join("-");
 }
 
-export async function createSession(userId: number) {
+export async function createSession(userId: number, role: Role) {
   const token = crypto.randomBytes(32).toString("base64url");
-  const expires = Date.now() + SESSION_DAYS * 86_400_000;
+  const expires = Date.now() + (role === "admin" ? ADMIN_SESSION_HOURS * 3_600_000 : SESSION_DAYS * 86_400_000);
   await run("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)", sha256(token), userId, expires);
   await run("DELETE FROM sessions WHERE expires_at < ?", Date.now());
   (await cookies()).set(SESSION_COOKIE, token, {
@@ -53,7 +55,8 @@ export const getUser = cache(async (): Promise<User | null> => {
   if (!token) return null;
   const user = await get<User>(
     `SELECT u.id, u.email, u.name, u.company, u.role, u.created_at, u.must_change_password, u.google_email,
-            (u.password_hash LIKE 'scrypt$%' OR u.password_hash LIKE '$2%') AS has_password
+            (u.password_hash LIKE 'scrypt$%' OR u.password_hash LIKE '$2%') AS has_password,
+            (u.totp_secret IS NOT NULL) AS two_step
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ?`,
     sha256(token),
@@ -70,9 +73,13 @@ export const PASSWORD_SETUP_PATH = "/account?setup=1";
 /**
  * Use in pages, layouts and every server action. Users still on a temporary password are sent to
  * set their own first; only the account page and the password change itself pass `allowTemporaryPassword`.
+ *
+ * Studio-only pages and actions answer anyone who isn't the signed-in admin with the ordinary 404,
+ * not a redirect to /login, so a stranger can't tell an admin area exists.
  */
 export async function requireUser(role?: Role, { allowTemporaryPassword = false } = {}): Promise<User> {
   const user = await getUser();
+  if (role === "admin" && user?.role !== "admin") notFound();
   if (!user) redirect("/login");
   if (user.must_change_password && !allowTemporaryPassword) redirect(PASSWORD_SETUP_PATH);
   if (role && user.role !== role) redirect(homeFor(user.role));

@@ -5,6 +5,7 @@ import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { googleEnabled } from "@/lib/google";
+import { TwoStepSection } from "./two-step";
 
 export const metadata: Metadata = { title: "Account" };
 
@@ -74,7 +75,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </StatefulForm>
         </Section>
 
-        {(google || user.google_email) && (
+        {user.role === "admin" && !setup && <TwoStepSection user={user} />}
+
+        {user.role !== "admin" && (google || user.google_email) && (
           <Section title="Google sign-in">
             {user.google_email ? (
               <>

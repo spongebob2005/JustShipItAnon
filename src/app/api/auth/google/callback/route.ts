@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
     // Connecting Google to the account that's signed in now (any Google email; it's their choice).
     const me = await getUser();
     if (!me) redirect("/login?next=/account");
+    if (me.role === "admin") redirect("/account?google=failed");
     const owner = await get<{ id: number }>("SELECT id FROM users WHERE google_sub = ?", identity.sub);
     if (owner && owner.id !== me.id) redirect("/account?google=taken");
     await run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, me.id);
@@ -47,7 +48,9 @@ export async function GET(request: NextRequest) {
   const user =
     (await get<Account>(`SELECT ${cols} FROM users WHERE google_sub = ?`, identity.sub)) ??
     (await get<Account>(`SELECT ${cols} FROM users WHERE email = ?`, identity.email));
-  if (!user) redirect("/login?error=google_no_account");
+  // The studio account signs in with its password (and two-step code) only. Same answer as an unknown
+  // account, so this doesn't confirm which email is the admin's.
+  if (!user || user.role === "admin") redirect("/login?error=google_no_account");
   // The email matches, but this account is already tied to a different Google account.
   if (user.google_sub && user.google_sub !== identity.sub) redirect("/login?error=google_mismatch");
 
@@ -58,7 +61,7 @@ export async function GET(request: NextRequest) {
     if (user.must_change_password) await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", NO_PASSWORD, user.id);
   });
 
-  await createSession(user.id);
+  await createSession(user.id, user.role);
   await trustThisDevice(user.id);
   redirect(safeRedirectPath(flow?.next, homeFor(user.role)));
 }

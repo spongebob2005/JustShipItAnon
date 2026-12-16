@@ -89,7 +89,8 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `APP_URL` | **production (required)** | Public address, e.g. `https://portal.yourstudio.com`. Used for links in emails, payment return URLs and Google sign-in |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Vercel / serverless | Use a Turso database instead of a local file. Required on Vercel, where the server refuses to start without it |
 | `DATABASE_PATH` | production, own server | SQLite file location when not using Turso. Default `data/justshipitanon.db`; point it at a persistent disk |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first run | Your studio login. With a local file and no password, a one-time one is written to `initial-passwords.txt` next to the database (owner-only, never to the log). With Turso, `ADMIN_PASSWORD` is required for the first start |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first run | Your studio login. With a local file and no password, a one-time one is written to `initial-passwords.txt` next to the database (owner-only, never to the log). With Turso, `ADMIN_PASSWORD` is required for the first start. Either way it's temporary: you choose your own at first sign-in, then delete `ADMIN_PASSWORD` from the host |
+| `ADMIN_DISABLE_2FA` | emergency | Set to `1` only if you've lost the phone with your authenticator app: the studio login then skips the code step. Sign in, turn two-step off and on again in Account with the new phone, then delete the setting |
 | `TRUSTED_PROXY_HOPS` | production, behind a proxy | How many reverse proxies sit in front of the app (usually `1`). Turns on per-IP rate limits. Leave unset if the app faces the internet directly, since the IP header could then be faked |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in | Shows "Continue with Google" on the sign-in page |
 | `CURRENCY` | optional | Invoice currency, default `USD` |
@@ -219,6 +220,7 @@ The first request creates the tables and your studio login. `package.json` asks 
 - [ ] **Optional: Google sign-in.** Add `https://YOUR_DOMAIN/api/auth/google/callback` to the OAuth client's redirect URIs.
 - [ ] **Build and run:** `npm ci && npm run build && npm start`. Set `APP_URL` before building too: HSTS is switched on at build time when it's `https://`.
 - [ ] **Check the security headers:** `npm run security:check -- https://YOUR_DOMAIN`.
+- [ ] **Turn on two-step sign-in** for the studio login (Account → Two-step sign-in), then delete `ADMIN_PASSWORD` from the host.
 - [ ] **Check Studio > Outbox:** it should show email as *Live* and payments as *On*.
 - [ ] **Back up the database regularly.** Your whole business lives in it. Turso keeps point-in-time backups; a local file is yours to copy.
 
@@ -231,6 +233,7 @@ The first request creates the tables and your studio login. `package.json` asks 
 | `npm start` | Run the production build (needs `APP_URL`) |
 | `npm run lint` | ESLint |
 | `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and login redirects. Defaults to `http://localhost:3000`; pass a URL to check a deployment, or `--offline`. Exits non-zero on any failure |
+| `npm run security:attack` | Builds the app, starts it on a throwaway database, and tries to break in: other clients' data, studio-only actions as a client or stranger, forged requests, script injection, password-guess bursts, two-step codes. Never touches your data or a deployed site. Exits non-zero on any failure |
 
 ## Project structure
 
@@ -263,6 +266,7 @@ src/
     ├── notify.ts                who gets emailed for each event
     └── email.ts                 email template, Resend sender, outbox
 scripts/security-check.ts        the security:check script
+scripts/security-attack.ts       the security:attack script
 public/brand/                    logo, mark and social image (SVG and PNG)
 ```
 
