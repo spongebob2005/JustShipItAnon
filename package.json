@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
+    "@vercel/schedules": "^0.0.4",
     "bcryptjs": "^3.0.3",
     "dodopayments": "^2.63.1",
     "next": "16.4.6",

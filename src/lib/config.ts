@@ -42,6 +42,22 @@ export const brevoAccount = () => {
 };
 
 /**
+ * BREVO_KEY_EXPIRES (YYYY-MM-DD): the expiry date chosen when the Brevo API key was made. Brevo keys
+ * stop working on that date, so the studio is reminded beforehand (weekly check + Outbox page).
+ */
+export const brevoKeyExpiry = (): Date | null => {
+  const v = process.env.BREVO_KEY_EXPIRES?.trim();
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+/** Start reminding this many days before the Brevo key expires. */
+export const BREVO_KEY_WARN_DAYS = 30;
+
+export const daysUntil = (d: Date) => Math.ceil((d.getTime() - Date.now()) / 86_400_000);
+
+/**
  * How email goes out: "resend" (RESEND_API_KEY, needs a verified domain), "gmail" (GMAIL_ADDRESS and
  * GMAIL_APP_PASSWORD), "brevo" (BREVO_API_KEY and BREVO_SENDER), or "outbox", which only records it on
  * /admin/outbox. When several are set, the first in that order wins.

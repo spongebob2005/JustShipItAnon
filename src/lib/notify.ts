@@ -6,7 +6,7 @@
  */
 import { appUrl } from "./config";
 import { all, get } from "./db";
-import { queueEmails, renderEmail, type EmailMessage } from "./email";
+import { queueEmails, renderEmail, sendEmail, type EmailMessage } from "./email";
 import { day, invoiceCode, leadCode, money, projectCode } from "./format";
 import type { Invoice, Lead } from "./types";
 
@@ -213,4 +213,27 @@ export async function notifyNewLead(leadId: number) {
       ],
     }),
   ]);
+}
+
+/* ---------------- setup ---------------- */
+
+/** Weekly while the Brevo API key is close to its expiry date (see the brevo-keepalive schedule). */
+export async function notifyBrevoKeyExpiring(daysLeft: number, expires: Date) {
+  const when = expires.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const base = await appUrl();
+  const heading = daysLeft > 0 ? `Email stops in ${daysLeft} day${daysLeft === 1 ? "" : "s"}` : "Email has stopped";
+  for (const to of await studioRecipients()) {
+    await sendEmail(
+      renderEmail({
+        to,
+        subject: `${heading}: renew the Brevo API key`,
+        heading,
+        paragraphs: [
+          `The Brevo API key the site sends email with ${daysLeft > 0 ? "expires" : "expired"} on ${when}. After that, client emails are only kept on the Outbox page.`,
+          "In Brevo: Settings → SMTP & API → API Keys → Generate a new API key (Transactional email: All). Then put it in Vercel as BREVO_API_KEY, set BREVO_KEY_EXPIRES to the new expiry date, and redeploy.",
+        ],
+        cta: { label: "Open the Outbox", url: `${base}/admin/outbox` },
+      }),
+    );
+  }
 }

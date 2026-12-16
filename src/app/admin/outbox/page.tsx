@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ListFilters, Pager } from "@/components/list-controls";
 import { Badge, Empty, PageHeader, Stat } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { brevoAccount, emailMode, gmailAccount, paymentsEnabled } from "@/lib/config";
+import { BREVO_KEY_WARN_DAYS, brevoAccount, brevoKeyExpiry, daysUntil, emailMode, gmailAccount, paymentsEnabled } from "@/lib/config";
 import { all, get } from "@/lib/db";
 import { ago } from "@/lib/format";
 import { likeAny, pageQuery, type SearchParams, toPage } from "@/lib/paging";
@@ -38,16 +38,30 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
         : mode === "brevo"
           ? `sending through Brevo, replies to ${brevoAccount()?.sender}`
           : "set the Gmail, Brevo or Resend settings to send for real";
+  // Brevo keys stop on their expiry date; say so here from a month before (the weekly check emails too).
+  const keyExpires = mode === "brevo" ? brevoKeyExpiry() : null;
+  const keyDaysLeft = keyExpires ? daysUntil(keyExpires) : null;
+  const keyWhen = keyExpires?.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
   return (
     <>
       <PageHeader kicker="Notifications" title="Outbox" />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Email" value={live ? "Live" : "Outbox mode"} hint={emailHint} />
+        <Stat label="Email" value={live ? "Live" : "Outbox mode"} hint={keyWhen ? `${emailHint} · key expires ${keyWhen}` : emailHint} />
         <Stat label="Online payments" value={paymentsEnabled() ? "On" : "Off"} hint={paymentsEnabled() ? `Dodo Payments · ${process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ? "live" : "test mode"}` : "set the DODO_PAYMENTS_ keys to turn on"} />
         <Stat label="Failed sends" value={count("failed")} hint={`${count("sent")} sent · ${count("logged")} outbox only`} accent={count("failed") > 0} />
       </div>
+
+      {keyDaysLeft !== null && keyDaysLeft <= BREVO_KEY_WARN_DAYS && (
+        <p className="mb-6 border-2 border-bad bg-paper-2 px-4 py-3 text-sm">
+          <strong>
+            {keyDaysLeft > 0 ? `The Brevo API key expires on ${keyWhen} (in ${keyDaysLeft} day${keyDaysLeft === 1 ? "" : "s"}).` : `The Brevo API key expired on ${keyWhen}.`}
+          </strong>{" "}
+          Make a new one in Brevo (Settings → SMTP &amp; API → API Keys, Transactional email: All), put it in Vercel as
+          BREVO_API_KEY, set BREVO_KEY_EXPIRES to its new expiry date, and redeploy.
+        </p>
+      )}
 
       {!live && (
         <p className="mb-6 border-2 border-ink bg-paper-2 px-4 py-3 text-sm">

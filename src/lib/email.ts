@@ -103,6 +103,21 @@ async function sendWithBrevo(msg: EmailMessage) {
   if (!res.ok) throw new Error(`Brevo ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 
+/**
+ * An authenticated read with the Brevo key (sending stats). Brevo disables keys left unused for 90
+ * days; the weekly schedule calls this so a quiet spell with no emails can't switch sending off.
+ * Throws if Brevo refuses the key, so the failure shows in the schedule's run history.
+ */
+export async function pingBrevo() {
+  const account = brevoAccount();
+  if (!account) throw new Error("BREVO_API_KEY and BREVO_SENDER are not both set");
+  const res = await fetch("https://api.brevo.com/v3/smtp/statistics/aggregatedReport", {
+    headers: { "api-key": account.apiKey, Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Brevo ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
+
 // One SMTP transport per server instance, made on first send (nodemailer is only loaded in Gmail mode).
 let gmailTransport: import("nodemailer").Transporter | null = null;
 
