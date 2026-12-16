@@ -4,7 +4,7 @@
  */
 export const site = {
   name: "JustShipItAnon",
-  email: "hello@justshipitanon.dev",
+  email: "justshipitanon-support@googlegroups.com",
   availability: "Booking projects for next month",
   tagline: "You brief it. We build it. We ship it.",
   pitch:

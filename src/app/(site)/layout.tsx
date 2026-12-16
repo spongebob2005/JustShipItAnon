@@ -60,7 +60,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             <p className="label !text-paper/50">Clients</p>
             <Link href="/start" className="hover:text-signal">Start a project</Link>
             <Link href="/login" className="hover:text-signal">Client portal</Link>
-            <a href={`mailto:${site.email}`} className="hover:text-signal">{site.email}</a>
+            <a href={`mailto:${site.email}`} className="break-all hover:text-signal">{site.email}</a>
             <Link href="/privacy" className="hover:text-signal">Privacy policy</Link>
           </div>
         </div>

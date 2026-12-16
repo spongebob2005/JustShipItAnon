@@ -3,7 +3,7 @@ import { site } from "@/content/site";
 
 export const metadata: Metadata = { title: "Privacy policy" };
 
-const CONTACT = "justshipitanon-support@googlegroups.com";
+const CONTACT = site.email;
 const UPDATED = "16 December 2026";
 
 const sections: { title: string; body: React.ReactNode }[] = [

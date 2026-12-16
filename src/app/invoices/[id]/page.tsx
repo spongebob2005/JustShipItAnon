@@ -70,7 +70,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-ink pb-8">
           <div>
             <Logo />
-            <p className="mt-3 text-sm text-muted">{site.email}</p>
+            <p className="mt-3 break-all text-sm text-muted">{site.email}</p>
           </div>
           <div className="text-right">
             <p className="display text-4xl">Invoice</p>
