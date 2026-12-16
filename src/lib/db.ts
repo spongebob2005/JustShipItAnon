@@ -90,7 +90,9 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE TABLE IF NOT EXISTS invoices (
-  id INTEGER PRIMARY KEY,
+  -- AUTOINCREMENT: an id is never handed out twice, even after a delete. It is the invoice number
+  -- and goes to Dodo as checkout metadata, so a reused id would point a payment at the wrong invoice.
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   amount_cents INTEGER NOT NULL,
@@ -321,11 +323,37 @@ async function setUp(db: Backend) {
       const cols = await c.all(`PRAGMA table_info(${table})`, []);
       if (!cols.some((col) => col.name === column)) await c.run(ddl, []);
     }
+    await rebuildInvoicesWithAutoincrement(c);
     // Needs the column above. One Google account can belong to one user only (NULLs don't clash).
     await c.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)", []);
     const [{ n }] = (await c.all("SELECT COUNT(*) AS n FROM users", [])) as { n: number }[];
     if (Number(n) === 0) await seed(c);
   });
+}
+
+/**
+ * Databases made before invoice ids used AUTOINCREMENT could hand a deleted invoice's id (and so its
+ * number and any Dodo payment pointing at it) to the next invoice. SQLite can't add AUTOINCREMENT to a
+ * table, so copy it once into one that has it. The stored CREATE statement already lists every column,
+ * including ones added later, so the copy keeps them all in order. Nothing references invoices, so
+ * dropping the old table can't cascade anywhere. Runs inside setUp's transaction.
+ */
+async function rebuildInvoicesWithAutoincrement(c: Conn) {
+  const [table] = (await c.all("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'invoices'", [])) as { sql: string }[];
+  if (!table || /\bAUTOINCREMENT\b/i.test(table.sql)) return;
+  const ddl = table.sql
+    .replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?["`]?invoices["`]?/i, "CREATE TABLE invoices_rebuild")
+    .replace(/\bid\s+INTEGER\s+PRIMARY\s+KEY\b/i, "id INTEGER PRIMARY KEY AUTOINCREMENT");
+  if (!ddl.startsWith("CREATE TABLE invoices_rebuild") || !/\bAUTOINCREMENT\b/.test(ddl)) {
+    throw new Error(`Can't upgrade the invoices table automatically; its schema is unexpected: ${table.sql}`);
+  }
+  await c.run("DROP TABLE IF EXISTS invoices_rebuild", []);
+  await c.run(ddl, []);
+  await c.run("INSERT INTO invoices_rebuild SELECT * FROM invoices", []);
+  await c.run("DROP TABLE invoices", []);
+  await c.run("ALTER TABLE invoices_rebuild RENAME TO invoices", []);
+  await c.run("CREATE INDEX IF NOT EXISTS idx_invoices_project ON invoices(project_id)", []);
+  await c.run("CREATE INDEX IF NOT EXISTS idx_invoices_created ON invoices(created_at)", []);
 }
 
 /**
