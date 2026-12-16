@@ -40,7 +40,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1fr_minmax(28rem,36rem)]">
-      <section className="relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-paper lg:flex" aria-hidden>
+      <section className="band relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-paper lg:flex" aria-hidden>
         <Logo invert />
         <div className="max-w-xl">
           <p className="display text-5xl xl:text-6xl">Your project, stop by stop.</p>

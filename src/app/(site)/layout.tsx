@@ -41,7 +41,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
 
       <main>{children}</main>
 
-      <footer className="bg-ink text-paper">
+      <footer className="band bg-ink text-paper">
         <div className="hazard h-3" />
         <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 md:grid-cols-[2fr_1fr_1fr]">
           <div>

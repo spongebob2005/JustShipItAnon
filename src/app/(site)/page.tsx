@@ -102,7 +102,7 @@ function ShippingLabel() {
 function Ticker() {
   const items = [...site.ticker, ...site.ticker];
   return (
-    <div className="overflow-hidden border-b-2 border-ink bg-ink py-3 text-paper">
+    <div className="band overflow-hidden border-b-2 border-ink bg-ink py-3 text-paper">
       <div className="marquee">
         {items.map((t, i) => (
           <span key={i} className="display flex items-center gap-6 px-6 text-sm">
@@ -225,7 +225,7 @@ function PortalPreview() {
 
 function Pricing() {
   return (
-    <section className="border-y-2 border-ink bg-ink text-paper">
+    <section className="band border-y-2 border-ink bg-ink text-paper">
       <div className="mx-auto max-w-7xl px-5 py-24">
         <div id="pricing" className="mb-12 scroll-mt-24">
           <p className="label mb-3 !text-paper/50">{"// "}Rates</p>

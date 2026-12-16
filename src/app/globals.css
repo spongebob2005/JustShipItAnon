@@ -35,6 +35,37 @@
   color-scheme: dark;
 }
 
+/*
+  Panels that are dark in the design whatever the mode (site footer, pricing, the sign-in page's
+  showcase). They're built as bg-ink + text-paper, which would turn cream in dark mode, so they pin
+  the light palette for themselves and their contents. In dark mode the panel goes a shade deeper
+  than the page so it still reads as a separate band.
+*/
+.band {
+  color-scheme: light;
+  --paper: #f2eee4;
+  --paper-2: #e9e3d5;
+  --card: #fbf9f4;
+  --ink: #141311;
+  --ink-2: #3b3833;
+  --muted: #77716a;
+  --line: #d6cfbf;
+  --good: #1f7a4d;
+  --warn: #b26a00;
+  --bad: #c0332b;
+  --info: #2457c5;
+}
+
+:root[data-theme="dark"] .band {
+  --ink: #0b0a09;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .band {
+    --ink: #0b0a09;
+  }
+}
+
 @theme inline {
   --color-paper: var(--paper);
   --color-paper-2: var(--paper-2);
