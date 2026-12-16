@@ -243,6 +243,35 @@ export async function unlinkGoogle(): Promise<FormState> {
 
 const codeField = (formData: FormData) => String(formData.get("code") ?? "");
 
+/**
+ * Two-step changes need the current password too, so a stolen session alone can't put the
+ * attacker's authenticator on the account (locking the owner out) or take two-step off.
+ * Returns an error message, or null when the password is right.
+ */
+async function checkCurrentPassword(userId: number, formData: FormData): Promise<string | null> {
+  const password = String(formData.get("password") ?? "");
+  if (!password) return "Enter your current password.";
+  const checkKey = `pwcheck:${userId}`;
+  const wait = await consume([[checkKey, PASSWORD_CHECKS_PER_USER]]);
+  if (wait) return waitMessage(wait);
+  const row = await get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", userId);
+  try {
+    if (!row || row.password_hash === NO_PASSWORD || !(await verifyPassword(password, row.password_hash))) return "Current password is wrong.";
+  } catch (e) {
+    if (e instanceof PasswordChecksBusy) return "The server is busy. Try again in a few seconds.";
+    throw e;
+  }
+  await reset(checkKey);
+  return null;
+}
+
+/** After a two-step change: sign out every other device and drop half-finished sign-ins; this browser gets a fresh session. */
+async function restartSessions(user: { id: number; role: Role }) {
+  await endAllSessions(user.id);
+  await run("DELETE FROM login_challenges WHERE user_id = ?", user.id);
+  await createSession(user.id, user.role);
+}
+
 /** Starts setting up an authenticator app: a fresh secret, shown on Account as a QR code until confirmed. */
 export async function startTwoStep(): Promise<FormState> {
   const user = await requireUser("admin");
@@ -254,6 +283,8 @@ export async function startTwoStep(): Promise<FormState> {
 /** Finishes setup once the app shows a working code, so nobody is locked out by a mis-scanned QR code. */
 export async function confirmTwoStep(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser("admin");
+  const passwordError = await checkCurrentPassword(user.id, formData);
+  if (passwordError) return { error: passwordError };
   const wait = await consume([[`2fa:user:${user.id}`, CODE_CHECKS_PER_USER]]);
   if (wait) return { error: waitMessage(wait) };
   const row = await get<{ totp_pending: string | null }>("SELECT totp_pending FROM users WHERE id = ?", user.id);
@@ -262,14 +293,17 @@ export async function confirmTwoStep(_: FormState, formData: FormData): Promise<
   if (step === null) return { error: "That code didn't work. Check the app shows JustShipItAnon and try the current code." };
   await run("UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, totp_last_step = ? WHERE id = ?", step, user.id);
   await reset(`2fa:user:${user.id}`);
+  await restartSessions(user);
   revalidatePath("/account");
   revalidatePath("/admin");
-  return { ok: true, message: "Two-step sign-in is on. You'll need a code from the app every time you sign in." };
+  return { ok: true, message: "Two-step sign-in is on, and every other device has been signed out. You'll need a code from the app every time you sign in." };
 }
 
-/** Turns two-step sign-in off; needs a current code, so a stolen session alone can't. */
+/** Turns two-step sign-in off; needs the password and a current code, so a stolen session alone can't. */
 export async function disableTwoStep(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser("admin");
+  const passwordError = await checkCurrentPassword(user.id, formData);
+  if (passwordError) return { error: passwordError };
   const wait = await consume([[`2fa:user:${user.id}`, CODE_CHECKS_PER_USER]]);
   if (wait) return { error: waitMessage(wait) };
   const row = await get<{ totp_secret: string | null; totp_last_step: number | null }>(
@@ -280,6 +314,7 @@ export async function disableTwoStep(_: FormState, formData: FormData): Promise<
   if (verifyTotp(row.totp_secret, codeField(formData), row.totp_last_step) === null) return { error: "That code didn't work." };
   await run("UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_last_step = NULL WHERE id = ?", user.id);
   await reset(`2fa:user:${user.id}`);
+  await restartSessions(user);
   revalidatePath("/account");
   revalidatePath("/admin");
   return { ok: true, message: "Two-step sign-in is off." };

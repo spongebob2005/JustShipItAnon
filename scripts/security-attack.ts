@@ -289,10 +289,19 @@ async function main() {
     await act("startTwoStep", {}, { jar: admin, page: "/account", withState: true });
     const secret = String(q("SELECT totp_pending AS s FROM users WHERE role = 'admin'").s);
     check(/^[A-Z2-7]{32}$/.test(secret), "setup creates a 160-bit secret");
-    await act("confirmTwoStep", { code: "000000" }, { jar: admin, page: "/account", withState: true });
+    await act("confirmTwoStep", { password: ADMIN.pw, code: "000000" }, { jar: admin, page: "/account", withState: true });
     check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "a wrong code doesn't turn it on");
+    // A stolen session knows no password: it mustn't be able to put the attacker's authenticator on the account.
     await act("confirmTwoStep", { code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
-    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === secret, "the right code turns it on");
+    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "the right code without the password doesn't turn it on");
+    await act("confirmTwoStep", { password: "Wrong-pass-123456", code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "the right code with a wrong password doesn't turn it on");
+    const stolen = (await login(ADMIN.email, ADMIN.pw)).jar; // another device signed in before two-step went on
+    check((await page("/admin", stolen)).status === 200, "a second admin session works before two-step is on");
+    await act("confirmTwoStep", { password: ADMIN.pw, code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === secret, "password + the right code turns it on");
+    check((await page("/admin", stolen)).status === 404, "turning it on signs out every other device");
+    check((await page("/admin", admin)).status === 200, "the browser that turned it on stays signed in");
 
     const pw = await login(ADMIN.email, ADMIN.pw);
     check(/"step":"code"/.test(pw.r.text) && !pw.jar.c.jsia_session, "the right password alone doesn't sign in: it asks for a code");
@@ -307,6 +316,9 @@ async function main() {
     const again = await login(ADMIN.email, ADMIN.pw);
     const replay = await act("login", { code }, { jar: again.jar, page: "/login", withState: true });
     check(!again.jar.c.jsia_session && /didn't work/.test(errorOf(replay)), "the same code can't be used twice");
+
+    const offNoPw = await act("disableTwoStep", { code: totpCode(secret, currentStep() + 2) }, { jar: pw.jar, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === secret, "a code without the password can't turn it off", errorOf(offNoPw));
   }
 
   /* ---------- public form ---------- */

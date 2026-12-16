@@ -6,20 +6,27 @@ import { get } from "@/lib/db";
 import { formatSecret, otpauthUri } from "@/lib/totp";
 import type { User } from "@/lib/types";
 
+/** Two-step changes ask for the password as well as a code (see checkCurrentPassword in actions/auth.ts). */
 function CodeInput() {
   return (
-    <label className="field">
-      <span className="label">6-digit code from the app</span>
-      <input
-        name="code"
-        required
-        inputMode="numeric"
-        pattern="[0-9 ]{6,7}"
-        maxLength={7}
-        autoComplete="one-time-code"
-        className="input font-mono tracking-[0.3em]"
-      />
-    </label>
+    <>
+      <label className="field">
+        <span className="label">Current password</span>
+        <input name="password" type="password" required autoComplete="current-password" className="input" />
+      </label>
+      <label className="field">
+        <span className="label">6-digit code from the app</span>
+        <input
+          name="code"
+          required
+          inputMode="numeric"
+          pattern="[0-9 ]{6,7}"
+          maxLength={7}
+          autoComplete="one-time-code"
+          className="input font-mono tracking-[0.3em]"
+        />
+      </label>
+    </>
   );
 }
 
