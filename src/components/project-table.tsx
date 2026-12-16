@@ -6,7 +6,7 @@ import { Badge, Empty, Progress } from "./ui";
 export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base: "/admin/projects" | "/portal/projects" }) {
   if (projects.length === 0) return <Empty>No projects yet.</Empty>;
   return (
-    <div className="card overflow-x-auto">
+    <div className="card relative overflow-x-auto">
       <table className="table min-w-[720px]">
         <thead>
           <tr>

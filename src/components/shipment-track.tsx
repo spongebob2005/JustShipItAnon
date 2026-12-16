@@ -19,7 +19,7 @@ export function ShipmentTrack({ stops, size = "full", dark = false }: { stops: S
   });
 
   return (
-    <div className={full ? "-mx-1 overflow-x-auto px-1 pb-1" : ""}>
+    <div className={full ? "relative -mx-1 overflow-x-auto px-1 pb-1" : ""}>
       <ol className="flex" style={full ? { minWidth: `${stops.length * 5.5}rem` } : undefined}>
         {stops.map((s, i) => {
           const state = s.done ? "done" : i === current ? "current" : "upcoming";

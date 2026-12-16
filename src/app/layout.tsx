@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Archivo, JetBrains_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
@@ -7,6 +7,14 @@ import "./globals.css";
 
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
+
+/** Phone browser bar matches the page's paper colour, light or dark (follows the OS setting). */
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f2eee4" },
+    { media: "(prefers-color-scheme: dark)", color: "#141311" },
+  ],
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3000"),

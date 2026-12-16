@@ -29,7 +29,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         </p>
       )}
 
-      <div className="mb-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="mb-10 grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
         <Stat label="Active projects" value={stats.active} />
         <Stat label="Waiting on clients" value={stats.awaitingReview} hint="deliverables in review" />
         <Stat label="Changes requested" value={stats.changesRequested} hint="need a new version" accent={stats.changesRequested > 0} />
@@ -37,7 +37,7 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         <Link href="/admin/leads" className="block"><Stat label="New leads" value={stats.newLeads} hint="from the brief form →" /></Link>
       </div>
 
-      <div className="grid gap-8 xl:grid-cols-[2.2fr_1fr]">
+      <div className="grid gap-8 grid-cols-1 xl:grid-cols-[2.2fr_1fr]">
         <div>
           <h2 className="label mb-3 !text-ink">Projects</h2>
           <ListFilters

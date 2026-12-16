@@ -20,13 +20,13 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader kicker={query.q ? `${page.total} matching accounts` : `${page.total} accounts`} title="Clients" />
-      <div className="grid gap-8 lg:grid-cols-[1.8fr_1fr]">
+      <div className="grid gap-8 grid-cols-1 lg:grid-cols-[1.8fr_1fr]">
         <div>
           <ListFilters path="/admin/clients" query={query} placeholder="Search names, emails or companies" />
           {clients.length === 0 ? (
             <Empty>{query.q ? "No clients match." : "No clients yet. Create one, or convert a lead."}</Empty>
           ) : (
-            <div className="card overflow-x-auto">
+            <div className="card relative overflow-x-auto">
               <table className="table min-w-[640px]">
                 <thead>
                   <tr><th>Client</th><th>Email</th><th>Projects</th><th>Since</th><th /></tr>

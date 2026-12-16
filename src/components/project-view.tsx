@@ -103,7 +103,7 @@ export async function ProjectView({ project: p, user, shown = {} }: { project: P
       </header>
 
       {/* ---------- tabs ---------- */}
-      <nav aria-label="Project sections" className="mt-10 flex gap-1 overflow-x-auto border-b-2 border-ink">
+      <nav aria-label="Project sections" className="relative mt-10 flex gap-1 overflow-x-auto border-b-2 border-ink">
         {tabs.map((t) => (
           <Link
             key={t.id}
@@ -154,7 +154,7 @@ async function OverviewTab({
   const current = milestones.find((m) => !m.done);
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-10 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-10">
         {!admin && (p.awaiting_review > 0 || due.length > 0) && (
           <section className="border-2 border-ink bg-card p-5 shadow-[5px_5px_0_var(--signal)]">
@@ -299,7 +299,7 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
           <summary className="cursor-pointer px-4 py-3 font-bold">Ship a deliverable</summary>
           <form action={shipDeliverable} className="grid gap-3 border-t-2 border-ink p-4">
             <input type="hidden" name="project_id" value={p.id} />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
               <label className="field">
                 <span className="text-sm font-semibold">Title</span>
                 <input name="title" required className="input" list="deliverable-titles" placeholder="e.g. Staging build" />

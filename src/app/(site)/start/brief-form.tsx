@@ -30,7 +30,7 @@ export function BriefForm({ projectTypes, budgets, timelines }: Props) {
     <form key={formKey} action={action} className="card grid gap-5 p-6 sm:p-8">
       {/* honeypot */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-5 grid-cols-1 sm:grid-cols-2">
         <label className="field">
           <span className="label">Your name *</span>
           <input name="name" required className="input" defaultValue={f.name} autoComplete="name" />
@@ -57,7 +57,7 @@ export function BriefForm({ projectTypes, budgets, timelines }: Props) {
           ))}
         </div>
       </fieldset>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-5 grid-cols-1 sm:grid-cols-2">
         <label className="field">
           <span className="label">Budget</span>
           <select name="budget" className="input" defaultValue={f.budget ?? ""}>

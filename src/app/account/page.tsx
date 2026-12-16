@@ -37,7 +37,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           {result.text}
         </p>
       )}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 grid-cols-1 lg:grid-cols-2">
         <Section title="Profile">
           <StatefulForm action={updateProfile} submit={<Submit>Save profile</Submit>}>
             <label className="field">

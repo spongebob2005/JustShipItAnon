@@ -18,22 +18,26 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   return (
     <>
       <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-5">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5 sm:gap-6">
           <Logo />
-          <nav className="hidden items-center gap-6 text-sm font-semibold md:flex">
+          <nav className="hidden items-center gap-6 text-sm font-semibold lg:flex">
             {nav.map((n) => (
               <Link key={n.href} href={n.href} className="hover:text-signal">
                 {n.label}
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-3">
-            <ThemeToggle initial={theme} />
-            <Link href="/login" className="btn btn-sm btn-ghost hidden sm:inline-flex">
+          <div className="flex shrink-0 items-center gap-3">
+            {/* No room on the narrowest phones (under 360px); they follow the phone's own setting. */}
+            <div className="max-[22.5rem]:hidden">
+              <ThemeToggle initial={theme} />
+            </div>
+            <Link href="/login" className="btn btn-sm btn-ghost !hidden sm:!inline-flex">
               Client login
             </Link>
             <Link href="/start" className="btn btn-sm btn-signal">
-              Start a project →
+              <span className="sm:hidden">Start →</span>
+              <span className="hidden sm:inline">Start a project →</span>
             </Link>
           </div>
         </div>
@@ -43,7 +47,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
 
       <footer className="band bg-ink text-paper">
         <div className="hazard h-3" />
-        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 md:grid-cols-[2fr_1fr_1fr]">
+        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 grid-cols-1 md:grid-cols-[2fr_1fr_1fr]">
           <div>
             <Logo invert />
             <p className="mt-4 max-w-sm text-sm text-paper/70">{site.pitch}</p>

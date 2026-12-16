@@ -101,7 +101,7 @@ export default function PrivacyPage() {
     <section className="paper-grid border-b-2 border-ink">
       <div className="mx-auto max-w-3xl px-5 py-16 lg:py-24">
         <p className="label mb-4">{"// "}Last updated {UPDATED}</p>
-        <h1 className="display text-5xl sm:text-6xl">
+        <h1 className="display text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
           Privacy <span className="text-signal">policy.</span>
         </h1>
         <p className="mt-6 text-lg text-ink-2">

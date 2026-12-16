@@ -37,7 +37,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           {leads.map((l) => {
             const st = leadStatus[l.status];
             return (
-              <article key={l.id} className="card grid gap-4 p-5 md:grid-cols-[1fr_16rem]">
+              <article key={l.id} className="card grid gap-4 p-5 grid-cols-1 md:grid-cols-[1fr_16rem]">
                 <div>
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-mono text-xs text-signal">{leadCode(l.id)}</span>

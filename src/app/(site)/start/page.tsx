@@ -7,10 +7,10 @@ export const metadata: Metadata = { title: "Start a project" };
 export default function StartPage() {
   return (
     <section className="paper-grid border-b-2 border-ink">
-      <div className="mx-auto grid max-w-7xl gap-12 px-5 py-16 lg:grid-cols-[1fr_1.4fr] lg:py-24">
+      <div className="mx-auto grid max-w-7xl gap-12 px-5 py-16 grid-cols-1 lg:grid-cols-[1fr_1.4fr] lg:py-24">
         <div>
           <p className="label mb-4">{"// "}Booking form</p>
-          <h1 className="display text-5xl sm:text-6xl">
+          <h1 className="display text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
             Book a <span className="text-signal">shipment.</span>
           </h1>
           <p className="mt-6 max-w-md text-lg text-ink-2">

@@ -42,7 +42,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
               <span className="label">Summary (the client sees this)</span>
               <textarea name="summary" rows={3} className="input" />
             </label>
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid gap-4 grid-cols-1 sm:grid-cols-4">
               <label className="field">
                 <span className="label">Status</span>
                 <select name="status" defaultValue="intake" className="input">

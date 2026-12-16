@@ -39,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const errorText = error ? GOOGLE_ERRORS[error] : undefined;
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[1fr_minmax(28rem,36rem)]">
+    <div className="grid min-h-dvh grid-cols-1 lg:grid-cols-[1fr_minmax(28rem,36rem)]">
       <section className="band relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-paper lg:flex" aria-hidden>
         <Logo invert />
         <div className="max-w-xl">

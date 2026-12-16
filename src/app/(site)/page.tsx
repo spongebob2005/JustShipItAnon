@@ -20,7 +20,7 @@ function Hero() {
   const [a, b, c] = site.tagline.split(". ").map((s) => s.replace(/\.$/, ""));
   return (
     <section className="paper-grid relative overflow-hidden border-b-2 border-ink">
-      <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 lg:grid-cols-[1.25fr_1fr] lg:py-28">
+      <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 grid-cols-1 lg:grid-cols-[1.25fr_1fr] lg:py-28">
         <div>
           <p className="label rise mb-6 inline-flex items-center gap-2 border-2 border-ink bg-card px-2 py-1 !text-ink">
             <span className="pulse-dot size-2 bg-signal" /> {site.availability}
@@ -116,7 +116,7 @@ function Ticker() {
 
 function SectionHead({ id, kicker, title, children }: { id: string; kicker: string; title: string; children?: React.ReactNode }) {
   return (
-    <div id={id} className="mb-12 grid scroll-mt-24 gap-4 md:grid-cols-[1fr_1fr] md:items-end">
+    <div id={id} className="mb-12 grid scroll-mt-24 gap-4 grid-cols-1 md:grid-cols-[1fr_1fr] md:items-end">
       <div>
         <p className="label mb-3">{kicker}</p>
         <h2 className="display text-4xl sm:text-5xl">{title}</h2>
@@ -132,7 +132,7 @@ function Services() {
       <SectionHead id="services" kicker="// What we ship" title="Pick a crate.">
         Every engagement runs through the same portal and the same review loop, whatever the size.
       </SectionHead>
-      <div className="grid border-l-2 border-t-2 border-ink sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid border-l-2 border-t-2 border-ink grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
         {site.services.map((s) => (
           <article key={s.code} className="group border-b-2 border-r-2 border-ink bg-card p-6 transition-colors hover:bg-ink hover:text-paper">
             <p className="label group-hover:!text-signal">{s.code}</p>
@@ -152,7 +152,7 @@ function Process() {
         <SectionHead id="process" kicker="// The route" title="Five stops. No detours.">
           The same five stages appear on your tracking page, so you always know where your project is.
         </SectionHead>
-        <ol className="relative grid gap-6 md:grid-cols-5">
+        <ol className="relative grid gap-6 grid-cols-1 md:grid-cols-5">
           <div className="absolute left-0 right-0 top-5 hidden h-0.5 bg-ink md:block" aria-hidden />
           {site.process.map((p, i) => (
             <li key={p.step} className="relative">
@@ -175,7 +175,8 @@ function PortalPreview() {
       <SectionHead id="portal" kicker="// Client portal" title="Every project gets a tracking page.">
         Your client logs in and sees exactly what shipped, what is waiting on them, and what they owe. No status emails.
       </SectionHead>
-      <div className="relative">
+      {/* mr-3 on phones leaves room for the 12px offset shadow, which would otherwise pass the screen edge. */}
+      <div className="relative mr-3 sm:mr-0">
         <div className="absolute inset-0 translate-x-3 translate-y-3 bg-ink" aria-hidden />
         <div className="relative border-2 border-ink bg-card">
           <div className="flex items-center gap-2 border-b-2 border-ink bg-paper-2 px-4 py-2">
@@ -184,9 +185,9 @@ function PortalPreview() {
             <span className="size-3 border-2 border-ink" />
             <span className="label ml-3">portal / projects / JSI-0042</span>
           </div>
-          <div className="grid gap-6 p-6 lg:grid-cols-[1.4fr_1fr]">
+          <div className="grid gap-6 p-6 grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="display text-2xl">Customer dashboard</h3>
                 <span className="badge tone-warn">In review</span>
               </div>
@@ -196,7 +197,7 @@ function PortalPreview() {
                 ["Staging build", "v1", "Changes requested", "bad"],
                 ["Wireframes", "v1", "Approved", "good"],
               ].map(([t, v, s, tone]) => (
-                <div key={t + v} className="flex items-center justify-between border-2 border-ink p-3">
+                <div key={t + v} className="flex flex-wrap items-center justify-between gap-2 border-2 border-ink p-3">
                   <div>
                     <p className="font-semibold">{t} <span className="font-mono text-xs text-muted">{v}</span></p>
                   </div>
@@ -231,7 +232,7 @@ function Pricing() {
           <p className="label mb-3 !text-paper/50">{"// "}Rates</p>
           <h2 className="display text-4xl sm:text-5xl">Flat rates. Fixed scope.</h2>
         </div>
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
           {site.plans.map((p) => (
             <article key={p.name} className={`flex flex-col border-2 p-6 ${p.featured ? "border-signal bg-signal text-white" : "border-paper/30"}`}>
               <div className="flex items-center justify-between">
@@ -281,7 +282,7 @@ function Cta() {
   return (
     <section className="paper-grid border-t-2 border-ink">
       <div className="mx-auto flex max-w-7xl flex-col items-start gap-8 px-5 py-24 md:flex-row md:items-center md:justify-between">
-        <h2 className="display max-w-3xl text-5xl sm:text-6xl">
+        <h2 className="display max-w-3xl text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
           Got a project sitting in a drawer? <span className="text-signal">Ship it.</span>
         </h2>
         <Link href="/start" className="btn btn-signal px-8 py-4 text-lg">Start a project →</Link>

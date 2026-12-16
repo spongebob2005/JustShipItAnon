@@ -71,7 +71,7 @@ export default async function PortalHome() {
         </section>
       )}
 
-      <div className="grid gap-12 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid gap-12 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-labelledby="projects">
           <h2 id="projects" className="text-lg font-bold">Projects</h2>
           {projects.length === 0 ? (

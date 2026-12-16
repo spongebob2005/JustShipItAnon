@@ -19,7 +19,7 @@ export default async function AdminInvoicesPage({ searchParams }: { searchParams
   return (
     <>
       <PageHeader kicker="Billing" title="Invoices" />
-      <div className="mb-8 grid gap-4 sm:grid-cols-3">
+      <div className="mb-8 grid gap-4 grid-cols-1 sm:grid-cols-3">
         <Stat label="Outstanding" value={money(sum("sent"))} accent={sum("sent") > 0} />
         <Stat label="Collected" value={money(sum("paid"))} />
         <Stat label="Drafts" value={money(sum("draft"))} hint="not visible to clients" />

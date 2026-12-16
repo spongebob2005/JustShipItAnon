@@ -79,7 +79,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           </div>
         </header>
 
-        <div className="grid gap-6 py-8 sm:grid-cols-3">
+        <div className="grid gap-6 py-8 grid-cols-1 sm:grid-cols-3">
           <div>
             <p className="label">Billed to</p>
             <p className="mt-1 font-semibold">{inv.client_company ?? inv.client_name}</p>

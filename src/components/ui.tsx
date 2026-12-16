@@ -5,7 +5,7 @@ export function Logo({ href = "/", invert = false }: { href?: string; invert?: b
   return (
     <Link href={href} className="group inline-flex items-center gap-2" aria-label="JustShipItAnon home">
       <Mark className={`size-8 transition-transform group-hover:-rotate-6 ${invert ? "outline-2 outline-paper" : ""}`} />
-      <span className={`display text-[0.95rem] ${invert ? "text-paper" : ""}`}>
+      <span className={`display text-[0.8rem] sm:text-[0.95rem] ${invert ? "text-paper" : ""}`}>
         JustShipIt<span className="text-signal">/</span>Anon
       </span>
     </Link>

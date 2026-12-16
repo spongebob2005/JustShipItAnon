@@ -6,7 +6,7 @@ import { Badge, Empty } from "./ui";
 export function InvoiceTable({ invoices, admin }: { invoices: InvoiceRow[]; admin: boolean }) {
   if (invoices.length === 0) return <Empty>No invoices yet.</Empty>;
   return (
-    <div className="card overflow-x-auto">
+    <div className="card relative overflow-x-auto">
       <table className="table min-w-[680px]">
         <thead>
           <tr>

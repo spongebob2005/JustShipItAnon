@@ -47,7 +47,7 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
     <>
       <PageHeader kicker="Notifications" title="Outbox" />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid gap-4 grid-cols-1 sm:grid-cols-3">
         <Stat label="Email" value={live ? "Live" : "Outbox mode"} hint={keyWhen ? `${emailHint} · key expires ${keyWhen}` : emailHint} />
         <Stat label="Online payments" value={paymentsEnabled() ? "On" : "Off"} hint={paymentsEnabled() ? `Dodo Payments · ${process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" ? "live" : "test mode"}` : "set the DODO_PAYMENTS_ keys to turn on"} />
         <Stat label="Failed sends" value={count("failed")} hint={`${count("sent")} sent · ${count("logged")} outbox only`} accent={count("failed") > 0} />

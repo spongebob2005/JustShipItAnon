@@ -10,7 +10,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
   const path = usePathname();
   const active = (i: NavItem) => (i.exact ? path === i.href : path === i.href || path.startsWith(i.href + "/"));
   return (
-    <nav className="flex gap-1 overflow-x-auto px-3 pb-3 text-sm font-semibold md:flex-col md:overflow-visible md:px-3 md:pb-0">
+    <nav className="relative flex gap-1 overflow-x-auto px-3 pb-3 text-sm font-semibold md:flex-col md:overflow-visible md:px-3 md:pb-0">
       {items.map((i) => {
         const on = active(i);
         return (

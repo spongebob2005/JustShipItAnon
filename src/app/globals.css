@@ -86,7 +86,22 @@
 html {
   background: var(--paper);
   color: var(--ink);
+  /* Phones: no grey flash over tapped links and buttons (they have their own :active press), and
+     no font inflation when turned to landscape. */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
+
+/* No double-tap-zoom wait on controls, so taps register straight away. */
+a,
+button,
+summary,
+label,
+[role="button"] {
+  touch-action: manipulation;
+}
+
 
 body {
   font-family: var(--font-sans);
@@ -145,9 +160,12 @@ body {
   cursor: pointer;
   white-space: nowrap;
 }
-.btn:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0 var(--ink);
+/* Hover lifts only with a mouse: on touch, :hover sticks after a tap and the button stays raised. */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
 }
 .btn:active {
   transform: translate(2px, 2px);
@@ -178,19 +196,29 @@ body {
   text-underline-offset: 3px;
   padding-inline: 0.25rem;
 }
-.btn-ghost:hover,
 .btn-ghost:active {
   box-shadow: none;
   transform: none;
   color: var(--signal);
 }
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover {
+    box-shadow: none;
+    transform: none;
+    color: var(--signal);
+  }
+}
 
 .field {
   display: grid;
+  /* One column that can shrink: date and select inputs otherwise keep their natural width and
+     push past narrow form columns. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
 }
 .input {
   width: 100%;
+  min-width: 0;
   border: 2px solid var(--ink);
   background: var(--card);
   padding: 0.55rem 0.7rem;
@@ -299,6 +327,18 @@ textarea.input {
   .rise,
   .pulse-dot {
     animation: none;
+  }
+}
+
+/* Touch screens. Kept after .input and .btn-sm so these win over their defaults. */
+@media (pointer: coarse) {
+  /* iOS zooms the page into any field under 16px and doesn't zoom back out. */
+  .input {
+    font-size: 16px;
+  }
+  /* Small buttons are 28px tall: too small to hit reliably with a finger. */
+  .btn-sm {
+    min-height: 2.25rem;
   }
 }
 
