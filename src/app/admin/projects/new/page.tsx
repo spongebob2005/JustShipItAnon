@@ -27,7 +27,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
           <form action={createProject} className="grid gap-4">
             <label className="field">
               <span className="label">Project name *</span>
-              <input name="name" required minLength={2} className="input" placeholder="e.g. Booking MVP" />
+              <input name="name" required minLength={2} maxLength={160} className="input" placeholder="e.g. Booking MVP" />
             </label>
             <label className="field">
               <span className="label">Client *</span>
@@ -40,7 +40,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
             </label>
             <label className="field">
               <span className="label">Summary (the client sees this)</span>
-              <textarea name="summary" rows={3} className="input" />
+              <textarea name="summary" maxLength={4000} rows={3} className="input" />
             </label>
             <div className="grid gap-4 grid-cols-1 sm:grid-cols-4">
               <label className="field">

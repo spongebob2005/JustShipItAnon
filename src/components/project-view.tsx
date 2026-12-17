@@ -226,7 +226,7 @@ async function OverviewTab({
           {admin && (
             <form action={addMilestone} className="mt-4 flex flex-wrap gap-2 border-t-2 border-line pt-4">
               <input type="hidden" name="project_id" value={p.id} />
-              <input name="title" required className="input min-w-48 flex-1 text-sm" placeholder="New milestone" aria-label="New milestone" />
+              <input name="title" required maxLength={200} className="input min-w-48 flex-1 text-sm" placeholder="New milestone" aria-label="New milestone" />
               <input name="due_date" type="date" className="input w-auto text-sm" aria-label="Due date" />
               <Submit className="btn btn-sm" pendingText="Adding…">Add milestone</Submit>
             </form>
@@ -302,7 +302,7 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
             <div className="grid gap-3 grid-cols-1 sm:grid-cols-2">
               <label className="field">
                 <span className="text-sm font-semibold">Title</span>
-                <input name="title" required className="input" list="deliverable-titles" placeholder="e.g. Staging build" />
+                <input name="title" required maxLength={200} className="input" list="deliverable-titles" placeholder="e.g. Staging build" />
                 <span className="text-xs text-muted">Reuse a title to ship a new version of it.</span>
                 <datalist id="deliverable-titles">
                   {titles.map((t) => <option key={t} value={t} />)}
@@ -315,7 +315,7 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
             </div>
             <label className="field">
               <span className="text-sm font-semibold">Notes for the client</span>
-              <textarea name="notes" rows={3} className="input" placeholder="What changed, what to look at, how to test." />
+              <textarea name="notes" maxLength={4000} rows={3} className="input" placeholder="What changed, what to look at, how to test." />
             </label>
             <div><Submit pendingText="Shipping…">Ship to client</Submit></div>
           </form>
@@ -411,7 +411,7 @@ async function MessagesTab({ project: p, user, limit, more }: { project: Project
       )}
       <form action={postMessage} className="mt-6 flex flex-col gap-2 border-t-2 border-line pt-5 sm:flex-row">
         <input type="hidden" name="project_id" value={p.id} />
-        <textarea name="body" required rows={2} className="input flex-1 !min-h-0" aria-label="Message" placeholder={admin ? "Message the client…" : "Message the team…"} />
+        <textarea name="body" required maxLength={5000} rows={2} className="input flex-1 !min-h-0" aria-label="Message" placeholder={admin ? "Message the client…" : "Message the team…"} />
         <Submit className="btn btn-ink self-end" pendingText="Sending…">Send message</Submit>
       </form>
     </div>
@@ -483,7 +483,7 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
             <input type="hidden" name="project_id" value={p.id} />
             <label className="field">
               <span className="text-sm font-semibold">Title</span>
-              <input name="title" required className="input text-sm" placeholder="e.g. Deposit (50%)" />
+              <input name="title" required maxLength={200} className="input text-sm" placeholder="e.g. Deposit (50%)" />
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="field">
@@ -516,11 +516,11 @@ async function AdminSettings({ project: p }: { project: ProjectRow }) {
         <input type="hidden" name="id" value={p.id} />
         <label className="field">
           <span className="label">Name</span>
-          <input name="name" defaultValue={p.name} required className="input text-sm" />
+          <input name="name" defaultValue={p.name} required minLength={2} maxLength={160} className="input text-sm" />
         </label>
         <label className="field">
           <span className="label">Summary</span>
-          <textarea name="summary" defaultValue={p.summary ?? ""} rows={3} className="input text-sm" />
+          <textarea name="summary" maxLength={4000} defaultValue={p.summary ?? ""} rows={3} className="input text-sm" />
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="field">
