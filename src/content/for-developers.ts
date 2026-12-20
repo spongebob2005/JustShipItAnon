@@ -16,7 +16,7 @@ export const pitch = {
   kicker: "// For freelance developers · early idea",
   headline: "Your client sees every build. Approves it. Pays for it. In one place.",
   subhead:
-    "A client portal built around how developers actually ship: preview builds in, approvals and paid invoices out. Part of it works today, part is still being built, and your answers decide what comes next.",
+    "A client portal built around how developers actually ship: preview builds in, approvals and paid invoices out. Part of it already runs in our own client portal (it isn't open to other developers yet), part is still being built, and your answers decide what comes next.",
 
   problem: {
     title: "One client project, four tools, endless email.",
@@ -53,19 +53,19 @@ export const pitch = {
       image: { src: "/for-developers/tracking.png", alt: "A project tracking page: milestones drawn as a route, and a Needs you box with a deliverable to review and a milestone invoice to pay", width: 984, height: 654 },
     },
     {
-      step: "Your client pays online",
-      body: "They pay from the invoice page and it marks itself paid. Next, the money goes straight to you through your own payment link, never through us.",
-      today: true,
-      image: { src: "/for-developers/invoice.png", alt: "A milestone invoice with a Pay online button, as the client sees it", width: 768, height: 697 },
+      step: "Your client pays you directly",
+      body: "The invoice links to your own way of getting paid, such as Razorpay, PayPal, Stripe or a bank transfer, so the money goes straight to you. You mark it paid and the portal keeps the record.",
+      today: false,
     },
   ] satisfies PitchStep[] as PitchStep[],
 
+  worksTodayLabel: "Works today (in our own client portal, not open to other developers yet)",
   worksToday: [
     "A client portal with a tracking page for every project",
     "Versioned deliverables (v1, v2, v3\u2026) kept side by side",
     "Approve or request changes with a note, in one click",
-    "Invoices in the portal with online payment",
-    "Email notifications for every ship, review, invoice and payment",
+    "Invoices in the portal, next to the work they're for",
+    "Email notifications for every ship, review and invoice",
   ],
   buildingNext: [
     "Preview builds from GitHub, Vercel or Netlify appear as new versions by themselves",

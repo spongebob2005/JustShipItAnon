@@ -50,14 +50,19 @@ section("Pitch copy");
 
   check(pitch.loop.length === 5, "loop has five steps in order", `${pitch.loop.length} steps`);
   const notToday = pitch.loop.flatMap((s, i) => (s.today ? [] : [i + 1]));
-  check(notToday.join() === "1,3", "next-up items are never marked as working today", `not-today steps: ${notToday.join() || "none"}`);
+  check(notToday.join() === "1,3,5", "next-up items are never marked as working today", `not-today steps: ${notToday.join() || "none"}`);
 
   const others = otherEmails(copy + replyMailto());
   check(others.length === 0, "only one email address in the copy", others.join(", "));
 
+  const payClaim = (copy + JSON.stringify(pitch.worksToday)).match(/through us|dodo|online payment/i);
+  check(!payClaim, "copy never implies we take payments for developers", payClaim?.[0]);
+  check(/not open to other developers yet/i.test(pitch.worksTodayLabel), "works-today list says developers can't use it yet", pitch.worksTodayLabel);
+  check(pitch.buildingNext.every((b) => !pitch.worksToday.includes(b)), "nothing is listed as both working today and being built");
+
   const withImage = pitch.loop.flatMap((s, i) => (s.image ? [i + 1] : []));
   check(
-    withImage.join() === "2,4,5" &&
+    withImage.join() === "2,4" &&
       pitch.loop.every((s) => !s.image || (s.image.width > 0 && s.image.height > 0 && s.image.alt.length >= 20)),
     "every image has width, height and alt",
     `steps with images: ${withImage.join() || "none"}`,

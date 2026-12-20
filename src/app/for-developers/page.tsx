@@ -74,7 +74,7 @@ export default function ForDevelopersPage() {
 
       <section className="mx-auto grid max-w-5xl gap-6 px-5 py-16 sm:py-20 grid-cols-1 md:grid-cols-2">
         <div className="border-2 border-ink bg-card p-6">
-          <p className="label mb-4">Works today</p>
+          <p className="label mb-4">{pitch.worksTodayLabel}</p>
           <ul className="space-y-3">
             {pitch.worksToday.map((t) => (
               <li key={t} className="flex gap-3"><span className="font-bold text-signal" aria-hidden>✓</span><span>{t}</span></li>
