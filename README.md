@@ -22,10 +22,21 @@
   <img alt="Node.js 22.13+" src="https://img.shields.io/badge/Node.js-22.13%2B-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white">
   <img alt="SQLite or Turso" src="https://img.shields.io/badge/SQLite_or_Turso-003B57?style=for-the-badge&logo=sqlite&logoColor=white">
   <img alt="Payments: Dodo Payments" src="https://img.shields.io/badge/Payments-Dodo_Payments-ff4f00?style=for-the-badge">
-  <img alt="Email: Resend" src="https://img.shields.io/badge/Email-Resend-000000?style=for-the-badge&logo=resend&logoColor=white">
+  <img alt="Email: Brevo, Gmail or Resend" src="https://img.shields.io/badge/Email-Brevo_%7C_Gmail_%7C_Resend-000000?style=for-the-badge">
 </p>
 
 ---
+
+## Where it stands
+
+| | |
+|---|---|
+| **Live** | <https://justshipitanon.vercel.app>, on Vercel (functions in Mumbai, `bom1`) with a Turso database |
+| **Sign-in** | Email and password, or Google for clients. The studio login supports two-step sign-in with an authenticator app |
+| **Email** | Sent through Brevo's free plan, with a weekly check that keeps the key alive and warns before it expires |
+| **Payments** | Dodo Payments in **test mode** while Dodo reviews the business. Live mode is a settings change, not a code change |
+| **Checked** | Security policy, break-in attempts and load tests all run from `npm` scripts (see [Scripts](#scripts)) |
+| **Next** | Testing whether freelance developers want the client portal as a tool of their own, before building it out |
 
 ## Launch video
 
@@ -41,6 +52,8 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 | **One sign-in page** | `/login` | Email and password, or Google. Clients land on their portal, the studio on its dashboard |
 | **Online payments** | invoice pages | Clients pay through Dodo Payments, and paid invoices update themselves |
 | **Email notifications** | automatic | Clients and the studio hear about every ship, review, message, invoice and payment |
+| **Light and dark themes** | every page | Follows the device, or pick one with the theme switch. Every page fits phones from 320 px wide |
+| **Friendly errors** | every page | Anything unexpected shows a plain "something went wrong" page with a way back, never a crash screen |
 
 ## Quick start
 
@@ -223,7 +236,7 @@ npx vercel env add TRUSTED_PROXY_HOPS production  # 1
 npx vercel --prod
 ```
 
-The first request creates the tables and your studio login. `package.json` asks for Node 22.13 or newer, which Vercel honours. To keep the same data while developing, put the two Turso variables in `.env.local` too; leave them out to use a local file.
+`vercel.json` runs the functions in `bom1` (Mumbai) because the database is in the same region; change `regions` to the Vercel region nearest your Turso database, or every query crosses the world. The first request creates the tables and your studio login. `package.json` asks for Node 22.13 or newer, which Vercel honours. To keep the same data while developing, put the two Turso variables in `.env.local` too; leave them out to use a local file.
 
 ### Checklist
 
@@ -231,7 +244,7 @@ The first request creates the tables and your studio login. `package.json` asks 
 - [ ] **Set the database:** `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, or `DATABASE_PATH` on a persistent disk.
 - [ ] **Set `ADMIN_EMAIL` and `ADMIN_PASSWORD`**, or (local file only) sign in with the one-time password from `initial-passwords.txt` next to the database (the startup log says where).
 - [ ] **Set `TRUSTED_PROXY_HOPS=1`** if a reverse proxy or platform load balancer sits in front of the app (it almost always does). The startup log warns while it's unset.
-- [ ] **Add the Dodo and Resend keys**, with `DODO_PAYMENTS_ENVIRONMENT=live_mode`.
+- [ ] **Add the Dodo keys**, with `DODO_PAYMENTS_ENVIRONMENT=live_mode`, and one email provider (Brevo, Gmail or Resend).
 - [ ] **Optional: Google sign-in.** Add `https://YOUR_DOMAIN/api/auth/google/callback` to the OAuth client's redirect URIs.
 - [ ] **Build and run:** `npm ci && npm run build && npm start`. Set `APP_URL` before building too: HSTS is switched on at build time when it's `https://`.
 - [ ] **Check the security headers:** `npm run security:check -- https://YOUR_DOMAIN`.
@@ -249,12 +262,15 @@ The first request creates the tables and your studio login. `package.json` asks 
 | `npm run lint` | ESLint |
 | `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and login redirects. Defaults to `http://localhost:3000`; pass a URL to check a deployment, or `--offline`. Exits non-zero on any failure |
 | `npm run security:attack` | Builds the app, starts it on a throwaway database, and tries to break in: other clients' data, studio-only actions as a client or stranger, forged requests, script injection, password-guess bursts, two-step codes. Never touches your data or a deployed site. Exits non-zero on any failure |
+| `npm run stress` | Builds the app, starts it on a throwaway database, and measures pages and actions under rising load, floods the forms, sends oversized requests and watches memory. Never touches your data or a deployed site |
+| `npm run pitch:check` | Checks the wording and the live copy of the developer pitch page: no prices, one contact address, nothing presented as available before it is. Pass a URL to check a deployment, or `--offline` |
 
 ## Project structure
 
 ```
 src/
 ├── content/site.ts              all marketing copy, prices and FAQ (edit this to rebrand)
+├── content/for-developers.ts    copy for the developer pitch page
 ├── proxy.ts                     per-request CSP nonce
 ├── instrumentation.ts           startup checks (APP_URL, Turso on Vercel, payment mode, proxy setup)
 ├── app/
@@ -264,24 +280,31 @@ src/
 │   ├── portal/                  client portal
 │   ├── account/                 profile, password, Google sign-in
 │   ├── invoices/[id]/           printable invoice and "Pay online"
+│   ├── for-developers/          pitch page for freelance developers (shared by link, not indexed)
+│   ├── error.tsx                friendly error page (global-error.tsx for the root layout)
 │   ├── actions/                 server actions (each re-checks sign-in and ownership)
 │   └── api/
 │       ├── auth/google/         Google sign-in start and callback
-│       └── payments/webhook/    Dodo Payments webhook
+│       ├── payments/webhook/    Dodo Payments webhook
+│       └── schedules/           weekly Brevo key keep-alive (a private Vercel schedule)
 ├── components/                  UI, including the project page and the milestone route
 └── lib/
     ├── db.ts                    Turso or local SQLite, schema, migrations, first-run setup
     ├── auth.ts                  sessions, requireUser(), trusted devices
     ├── password.ts              scrypt hashing
+    ├── totp.ts                  authenticator-app codes for two-step sign-in
+    ├── theme.ts                 light / dark / system theme cookie
     ├── google.ts                Google sign-in (OpenID Connect with PKCE)
     ├── security.ts              CSP and security headers
     ├── rate-limit.ts            login, brief and message throttling
     ├── queries.ts               reads, paging and per-user access checks
     ├── payments.ts              Dodo client and marking invoices paid
     ├── notify.ts                who gets emailed for each event
-    └── email.ts                 email template, Resend sender, outbox
+    └── email.ts                 email template, Resend / Gmail / Brevo senders, outbox
 scripts/security-check.ts        the security:check script
 scripts/security-attack.ts       the security:attack script
+scripts/stress-test.ts           the stress script
+scripts/pitch-check.ts           the pitch:check script
 public/brand/                    logo, mark and social image (SVG and PNG)
 ```
 
@@ -295,6 +318,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 - Passwords are hashed with scrypt, off the main thread, so a login flood can't slow pages down. Older bcrypt hashes still work and are upgraded at the next sign-in.
 - Session tokens are random, stored hashed, and kept in httpOnly cookies. Changing a password signs out every other device.
 - Temporary passwords (new clients, resets, first run) are random 80-bit codes like `7kq2-m9xa-c4tp-h83n`, and must be replaced before anything else opens.
+- The studio login can require a code from an authenticator app (two-step sign-in), its sessions last 12 hours, and it can't be signed into with Google.
 - Google sign-in uses the authorization-code flow with PKCE and a one-time `state` and `nonce`, and checks the ID token's issuer, audience and expiry. It only signs in to existing accounts.
 - Unknown emails and Google-only accounts take as long to fail a password check as real ones, so timing doesn't reveal which accounts exist.
 
@@ -325,11 +349,12 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 
 ## Performance
 
-Stress-tested at about 10 times a busy studio (500 clients, 3,000 projects, 60k messages, 20k emails) on one Node process. Admin lists are paginated with search, long project threads show the latest 100 messages with "show older", and every page renders in roughly 10 to 30 ms. One process served about 300 public page loads, 175 client page loads or 150 message posts a second. If you outgrow that, put a CDN in front of the marketing pages first. These figures are for a local file; with Turso every query is a network round trip, so create the database in the region closest to your Vercel functions.
+Stress-tested at about 10 times a busy studio (500 clients, 3,000 projects, 60k messages, 20k emails) on one Node process. Admin lists are paginated with search, long project threads show the latest 100 messages with "show older", and every page renders in roughly 10 to 30 ms. One process served about 300 public page loads, 175 client page loads or 150 message posts a second. `npm run stress` reruns the load checks. If you outgrow that, put a CDN in front of the marketing pages first. These figures are for a local file; with Turso every query is a network round trip, so create the database in the region closest to your Vercel functions.
 
 ## Tech stack
 
 - **Next.js 16** (App Router, Server Actions) and **React 19**
 - **TypeScript**, **Tailwind CSS 4** and **Zod**
 - **SQLite**: Node's built-in `node:sqlite` for a local file, or **Turso** through `@libsql/client`
-- **Dodo Payments** for payments, **Resend** for email, **Google** for optional sign-in
+- **Dodo Payments** for payments, **Brevo**, **Gmail** or **Resend** for email, **Google** for optional sign-in
+- **Vercel** hosting with a weekly **Vercel Schedule** for email upkeep
