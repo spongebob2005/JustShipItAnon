@@ -54,6 +54,14 @@ section("Pitch copy");
 
   const others = otherEmails(copy + replyMailto());
   check(others.length === 0, "only one email address in the copy", others.join(", "));
+
+  const withImage = pitch.loop.flatMap((s, i) => (s.image ? [i + 1] : []));
+  check(
+    withImage.join() === "2,4,5" &&
+      pitch.loop.every((s) => !s.image || (s.image.width > 0 && s.image.height > 0 && s.image.alt.length >= 20)),
+    "every image has width, height and alt",
+    `steps with images: ${withImage.join() || "none"}`,
+  );
 }
 
 /* ------------------------------------------------------------ live checks */
@@ -81,6 +89,11 @@ async function live() {
   const others = otherEmails(html);
   check(others.length === 0, "no other email address in the HTML", others.join(", "));
   check(!/Start a project/.test(html), "studio header isn't shown");
+
+  for (const img of pitch.loop.flatMap((s) => (s.image ? [s.image] : []))) {
+    const r = await fetch(base + img.src);
+    check(r.ok && r.headers.get("content-type") === "image/png", `screenshot loads: ${img.src}`, `${r.status} ${r.headers.get("content-type")}`);
+  }
 
   const home = await (await fetch(`${base}/`)).text();
   check(!home.includes("/for-developers"), "homepage doesn't link the page");

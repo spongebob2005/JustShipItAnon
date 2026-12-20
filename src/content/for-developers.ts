@@ -39,6 +39,7 @@ export const pitch = {
       step: "The build shows up in your client's portal",
       body: "Each project has a tracking page: milestones as a route, every version of every deliverable kept side by side, so v2 sits right next to v1.",
       today: true,
+      image: { src: "/for-developers/review.png", alt: "Two versions of a staging build side by side: v2 awaiting review with Approve and Request changes buttons, v1 with the client's change request", width: 790, height: 450 },
     },
     {
       step: "Your client reviews it without making an account",
@@ -49,11 +50,13 @@ export const pitch = {
       step: "The milestone is invoiced in the same portal",
       body: "The invoice sits next to the work it's for, so billing follows the approval instead of chasing it. Today you send it in one click; next, approving a milestone drafts it for you.",
       today: true,
+      image: { src: "/for-developers/tracking.png", alt: "A project tracking page: milestones drawn as a route, and a Needs you box with a deliverable to review and a milestone invoice to pay", width: 984, height: 654 },
     },
     {
       step: "Your client pays online",
       body: "They pay from the invoice page and it marks itself paid. Next, the money goes straight to you through your own payment link, never through us.",
       today: true,
+      image: { src: "/for-developers/invoice.png", alt: "A milestone invoice with a Pay online button, as the client sees it", width: 768, height: 697 },
     },
   ] satisfies PitchStep[] as PitchStep[],
 
