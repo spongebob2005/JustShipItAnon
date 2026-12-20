@@ -58,8 +58,32 @@ section("Pitch copy");
 
 /* ------------------------------------------------------------ live checks */
 
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+const metaContent = (html: string, attr: string, key: string) =>
+  html.match(new RegExp(`<meta[^>]*${attr}="${key}"[^>]*content="([^"]*)"`))?.[1] ??
+  html.match(new RegExp(`<meta[^>]*content="([^"]*)"[^>]*${attr}="${key}"`))?.[1];
+/** The page as a reader sees it: tags, attributes and scripts removed. */
+const visibleText = (html: string) =>
+  html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+
 async function live() {
-  // Added with the page itself (plan Task 2).
+  section(`Pitch page (${base})`);
+  const res = await fetch(`${base}/for-developers`, { redirect: "manual" });
+  check(res.status === 200, "page answers 200", String(res.status));
+  const html = await res.text();
+  const text = visibleText(html);
+
+  check(/noindex/.test(metaContent(html, "name", "robots") ?? "") && /nofollow/.test(metaContent(html, "name", "robots") ?? ""), "page is noindex", metaContent(html, "name", "robots") ?? "no robots meta");
+  check(metaContent(html, "property", "og:title") === pitch.metaTitle, "og:title is the developer headline", metaContent(html, "property", "og:title") ?? "none");
+  check(html.includes(`href="${escapeHtml(replyMailto())}"`), "reply button uses the mailto");
+  check(text.includes(site.email), "reply address is visible as text");
+  check(pitch.questions.every((q) => text.includes(q)), "all three questions are on the page");
+  const others = otherEmails(html);
+  check(others.length === 0, "no other email address in the HTML", others.join(", "));
+  check(!/Start a project/.test(html), "studio header isn't shown");
+
+  const home = await (await fetch(`${base}/`)).text();
+  check(!home.includes("/for-developers"), "homepage doesn't link the page");
 }
 
 (offline ? Promise.resolve() : live())
