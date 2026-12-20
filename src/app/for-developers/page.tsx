@@ -25,7 +25,7 @@ export default function ForDevelopersPage() {
       </section>
 
       <section className="mx-auto max-w-5xl px-5 py-16 sm:py-20">
-        <p className="label mb-3">// The problem</p>
+        <p className="label mb-3">{"// The problem"}</p>
         <h2 className="display text-3xl sm:text-4xl">{pitch.problem.title}</h2>
         <ul className="mt-8 grid border-l-2 border-t-2 border-ink grid-cols-1 sm:grid-cols-2">
           {pitch.problem.tools.map((t, i) => (
@@ -40,7 +40,7 @@ export default function ForDevelopersPage() {
 
       <section className="border-y-2 border-ink bg-paper-2">
         <div className="mx-auto max-w-5xl px-5 py-16 sm:py-20">
-          <p className="label mb-3">// The loop</p>
+          <p className="label mb-3">{"// The loop"}</p>
           <h2 className="display text-3xl sm:text-4xl">Push code. Get approved. Get paid.</h2>
           <ol className="mt-10 space-y-8">
             {pitch.loop.map((s, i) => (
@@ -92,7 +92,7 @@ export default function ForDevelopersPage() {
       </section>
 
       <section className="mx-auto max-w-5xl px-5 pb-16 sm:pb-20">
-        <p className="label mb-3">// Who it&apos;s for</p>
+        <p className="label mb-3">{"// Who it's for"}</p>
         <ul className="grid gap-3 grid-cols-1 sm:grid-cols-2">
           {pitch.audience.map((t) => (
             <li key={t} className="border-l-4 border-signal pl-4 font-semibold">{t}</li>
@@ -102,7 +102,7 @@ export default function ForDevelopersPage() {
 
       <section id="questions" className="band scroll-mt-20 border-t-2 border-ink bg-ink text-paper">
         <div className="mx-auto max-w-5xl px-5 py-16 sm:py-20">
-          <p className="label mb-3 !text-paper/60">// Help shape it</p>
+          <p className="label mb-3 !text-paper/60">{"// Help shape it"}</p>
           <h2 className="display text-3xl sm:text-4xl">Three questions.</h2>
           <ol className="mt-8 space-y-4">
             {pitch.questions.map((q, i) => (
