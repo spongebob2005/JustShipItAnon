@@ -84,3 +84,7 @@ CLAUDE.local.md
 
 # ---- separate project with its own git repo (the launch video); never commit it into the app
 /justshipitanon-launch-video/
+
+# ---- local working notes: design docs, build plans, outreach drafts, agent scratch space (kept on disk, not in git)
+/docs/
+/.superpowers/
