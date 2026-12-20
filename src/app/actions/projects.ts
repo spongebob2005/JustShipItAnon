@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { get, run, tx } from "@/lib/db";
 import { canAccessProject, logActivity } from "@/lib/queries";
 import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type Invoice, type Milestone } from "@/lib/types";
-import { projectStatus } from "@/lib/format";
+import { paymentLocked, projectStatus } from "@/lib/format";
 import { consume, type Limit } from "@/lib/rate-limit";
 import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid, notifyInvoiceSent, notifyMessage } from "@/lib/notify";
 
@@ -244,7 +244,7 @@ export async function createInvoice(formData: FormData) {
 export async function setInvoiceStatus(formData: FormData) {
   const admin = await requireUser("admin");
   const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
-  if (!inv) return;
+  if (!inv || paymentLocked(inv)) return;
   const status = z.enum(INVOICE_STATUSES).parse(formData.get("status"));
   if (status === inv.status) return;
   await run(
@@ -263,10 +263,11 @@ export async function setInvoiceStatus(formData: FormData) {
 }
 
 export async function deleteInvoice(formData: FormData) {
-  await requireUser("admin");
+  const admin = await requireUser("admin");
   const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
-  if (!inv) return;
+  if (!inv || paymentLocked(inv)) return;
   await run("DELETE FROM invoices WHERE id = ?", inv.id);
+  await logActivity(inv.project_id, admin.id, `Invoice deleted: ${inv.title}`);
   refresh(inv.project_id);
   revalidatePath("/admin/invoices");
 }

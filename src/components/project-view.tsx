@@ -12,7 +12,7 @@ import {
   toggleMilestone,
   updateProject,
 } from "@/app/actions/projects";
-import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, pct, projectCode, projectStatus } from "@/lib/format";
+import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, paymentLocked, pct, projectCode, projectStatus } from "@/lib/format";
 import { activityOf, clientOptions, deliverablesOf, deliverableTitles, invoicesOf, messagesOf, milestonesOf } from "@/lib/queries";
 import { PROJECT_STATUSES, type Invoice, type Milestone, type ProjectRow, type User } from "@/lib/types";
 import { ConfirmButton, Submit } from "./forms";
@@ -450,7 +450,10 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
                   {!admin && inv.status === "sent" && <Link href={`/invoices/${inv.id}`} className="btn btn-ink btn-sm">Pay invoice</Link>}
                 </div>
               </div>
-              {admin && (
+              {admin && paymentLocked(inv) && (
+                <p className="mt-3 text-xs text-muted">Paid online, so it can&apos;t be changed or deleted. Refunds are made in the Dodo dashboard.</p>
+              )}
+              {admin && !paymentLocked(inv) && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {inv.status !== "sent" && (
                     <form action={setInvoiceStatus}>

@@ -246,6 +246,40 @@ async function main() {
     check(!html.includes("<script>alert(2)</script>") && !html.includes("<img src=x onerror"), "messages and names render as text, not HTML");
   }
 
+  /* ---------- payment records ---------- */
+  section("Payment records can't be undone by mistake");
+  {
+    const page_ = `/admin/projects/${pid}`;
+    const newInvoice = async (title: string) => {
+      await act("createInvoice", { project_id: pid, title, amount: "300", send: "on" }, { jar: admin, page: page_ });
+      return Number(q("SELECT id FROM invoices WHERE project_id = ? AND title = ?", pid, title).id);
+    };
+    // Paid through checkout: what the webhook writes (payments.ts settlePayment).
+    const online = await newInvoice("Paid online");
+    const w = new DatabaseSync(DB_PATH);
+    w.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, paid_via = 'online', payment_id = 'pay_attack' WHERE id = ?").run(Date.now(), online);
+    w.close();
+    const state = (id: number) => q<{ status: string; paid_via: string | null } | undefined>("SELECT status, paid_via FROM invoices WHERE id = ?", id);
+
+    await act("setInvoiceStatus", { id: online, status: "sent" }, { jar: admin, page: page_ });
+    check(state(online)?.status === "paid" && state(online)?.paid_via === "online", "an invoice paid online can't be moved back to sent (the client could pay twice)", JSON.stringify(state(online)));
+    await act("setInvoiceStatus", { id: online, status: "draft" }, { jar: admin, page: page_ });
+    check(state(online)?.status === "paid", "…or back to draft", JSON.stringify(state(online)));
+    await act("deleteInvoice", { id: online }, { jar: admin, page: page_ });
+    check(Boolean(state(online)), "an invoice paid online can't be deleted");
+
+    // A payment the studio recorded by hand can still be corrected.
+    const manual = await newInvoice("Paid by hand");
+    await act("setInvoiceStatus", { id: manual, status: "paid" }, { jar: admin, page: page_ });
+    await act("setInvoiceStatus", { id: manual, status: "sent" }, { jar: admin, page: page_ });
+    check(state(manual)?.status === "sent", "a payment marked by hand can still be undone", JSON.stringify(state(manual)));
+
+    const unpaid = await newInvoice("Mistake");
+    await act("deleteInvoice", { id: unpaid }, { jar: admin, page: page_ });
+    const logged = q<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE project_id = ? AND message LIKE ?", pid, "%deleted%Mistake%").n;
+    check(!state(unpaid) && Number(logged) === 1, "deleting an unpaid invoice works and leaves an entry on the timeline", `exists: ${Boolean(state(unpaid))}, entries: ${logged}`);
+  }
+
   /* ---------- sessions ---------- */
   section("Sessions");
   {

@@ -1,4 +1,4 @@
-import type { DeliverableStatus, InvoiceStatus, LeadStatus, ProjectStatus } from "./types";
+import type { DeliverableStatus, Invoice, InvoiceStatus, LeadStatus, ProjectStatus } from "./types";
 
 export const money = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: process.env.CURRENCY ?? "USD", maximumFractionDigits: 0 }).format(cents / 100);
@@ -55,3 +55,9 @@ export const leadStatus: Record<LeadStatus, { label: string; tone: Tone }> = {
 export type Tone = "neutral" | "info" | "warn" | "good" | "bad" | "muted";
 
 export const pct = (done: number, total: number) => (total === 0 ? 0 : Math.round((done / total) * 100));
+
+/**
+ * Paid through checkout: real money moved, so the record stays as it is. Reopening it would show the
+ * client a Pay button again (they could pay twice); refunds are made in the Dodo dashboard.
+ */
+export const paymentLocked = (inv: Pick<Invoice, "status" | "paid_via">) => inv.status === "paid" && inv.paid_via === "online";
