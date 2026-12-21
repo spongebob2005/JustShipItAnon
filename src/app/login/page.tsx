@@ -18,18 +18,20 @@ const GOOGLE_ERRORS: Record<string, string> = {
   google_off: "Google sign-in isn't set up here. Sign in with your email and password.",
 };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; confirmed?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; confirmed?: string; reset?: string }> }) {
   const user = await getUser();
   if (user) redirect(homeFor(user));
-  const { next: rawNext, error, confirmed } = await searchParams;
+  const { next: rawNext, error, confirmed, reset } = await searchParams;
   const next = safeRedirectPath(rawNext, "");
   const google = googleEnabled();
   const errorText = error ? GOOGLE_ERRORS[error] : undefined;
 
   return (
     <AuthFrame title="Sign in" intro="Developers: your projects and clients. Clients: your projects, reviews and invoices.">
-      {confirmed && !errorText && (
-        <p role="status" className="mt-6 border-2 border-good bg-card px-3 py-2 text-sm text-good">Email confirmed. Sign in to carry on.</p>
+      {(confirmed || reset) && !errorText && (
+        <p role="status" className="mt-6 border-2 border-good bg-card px-3 py-2 text-sm text-good">
+          {reset ? "Password changed. Sign in with the new one." : "Email confirmed. Sign in to carry on."}
+        </p>
       )}
       {errorText && (
         <p role="alert" className="mt-6 border-2 border-bad bg-card px-3 py-2 text-sm text-bad">{errorText}</p>

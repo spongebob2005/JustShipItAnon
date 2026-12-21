@@ -5,10 +5,11 @@ import { z } from "zod";
 import { getUser, homeFor, requireUser } from "@/lib/auth";
 import { appUrl } from "@/lib/config";
 import { get, run } from "@/lib/db";
+import { sendVerifyLink } from "@/lib/account-email";
 import { renderEmail, sendEmail } from "@/lib/email";
 import { hashPassword, MAX_PASSWORD_LENGTH } from "@/lib/password";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
-import { consumeToken, issueToken } from "@/lib/tokens";
+import { consumeToken } from "@/lib/tokens";
 import type { FormState } from "@/lib/types";
 
 const HOUR = 60 * 60_000;
@@ -19,8 +20,6 @@ const SIGNUPS_PER_EMAIL: Limit = { limit: 3, windowMs: HOUR };
 // Behind no known proxy every visitor shares one counter, so it's looser.
 const SIGNUPS_IF_NO_IP: Limit = { limit: 50, windowMs: HOUR };
 const RESENDS_PER_USER: Limit = { limit: 3, windowMs: HOUR };
-/** How long a confirmation link works. */
-const VERIFY_TTL_MS = 24 * HOUR;
 
 /** The same reply whether or not the email already has an account, so the form can't be used to look accounts up. */
 const CHECK_INBOX = "Check your inbox for a link to confirm your email address. It works for 24 hours.";
@@ -33,25 +32,6 @@ const SignUp = z.object({
     .min(8, "Choose a password of at least 8 characters.")
     .max(MAX_PASSWORD_LENGTH, `That password is too long (${MAX_PASSWORD_LENGTH} characters at most).`),
 });
-
-/** Emails a fresh confirmation link to this account. */
-async function sendVerifyLink(user: { id: number; email: string; name: string }) {
-  const url = `${await appUrl()}/verify?token=${await issueToken(user.id, "verify", VERIFY_TTL_MS)}`;
-  await sendEmail({
-    ...renderEmail({
-      to: user.email,
-      subject: "Confirm your email for JustShipItAnon",
-      heading: "Confirm your email",
-      paragraphs: [
-        `Hi ${user.name.split(" ")[0]},`,
-        "Confirm this address to finish setting up your JustShipItAnon account. The link works for 24 hours.",
-        "If you didn't sign up, ignore this email and nothing happens.",
-      ],
-      cta: { label: "Confirm my email", url },
-    }),
-    secret: url,
-  });
-}
 
 /** A developer creates their own account. Clients join through a developer's invite instead. */
 export async function signUp(_: FormState, formData: FormData): Promise<FormState> {

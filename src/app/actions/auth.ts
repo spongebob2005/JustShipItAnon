@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
@@ -16,6 +17,7 @@ import {
   requireUser,
   trustThisDevice,
 } from "@/lib/auth";
+import { sendResetLink } from "@/lib/account-email";
 import { get, run } from "@/lib/db";
 import { clientIp, consume, type Limit, refund, reset, waitMessage } from "@/lib/rate-limit";
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
@@ -38,6 +40,8 @@ const LOGIN_PER_IP: Limit = { limit: 30, windowMs: 15 * 60_000 };
 const PASSWORD_CHECKS_PER_USER: Limit = { limit: 8, windowMs: 15 * 60_000 };
 // Wrong authenticator-app codes, per account: 5 in 15 minutes is far below the 1-in-a-million odds of a guess.
 const CODE_CHECKS_PER_USER: Limit = { limit: 5, windowMs: 15 * 60_000 };
+// Set-password links sent by sign-in attempts on an account that has no password yet (shares the Forgot password counter).
+const RESET_LINKS_ON_SIGN_IN: Limit = { limit: 3, windowMs: 60 * 60_000 };
 // A sign-in waiting for its code lasts 5 minutes and allows 5 tries.
 const CHALLENGE_MS = 5 * 60_000;
 const CHALLENGE_TRIES = 5;
@@ -50,8 +54,8 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
   const password = String(formData.get("password") ?? "").slice(0, MAX_PASSWORD_LENGTH);
   if (!email || !password) return { error: "Enter your email and password.", fields: { email } };
 
-  const user = await get<SignInAccount & { password_hash: string; totp_secret: string | null }>(
-    "SELECT id, password_hash, is_developer, must_change_password, totp_secret FROM users WHERE email = ?",
+  const user = await get<SignInAccount & { password_hash: string; totp_secret: string | null; email: string; name: string; password_reset_required: number }>(
+    "SELECT id, email, name, password_hash, is_developer, must_change_password, password_reset_required, totp_secret FROM users WHERE email = ?",
     email,
   );
   const device = await currentDeviceHash();
@@ -81,7 +85,15 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
     }
     throw e;
   }
-  if (!user || !ok) return { error: "That email and password don't match.", fields: { email } };
+  if (!user || !ok) {
+    // An account with no password yet (the platform upgrade retired one the studio had issued): the
+    // first sign-in attempt emails a link to choose one. The reply stays the same as any wrong password.
+    if (user?.password_reset_required && user.password_hash === NO_PASSWORD) {
+      const mailKey = `reset:email:${user.email.toLowerCase()}`;
+      if (!(await consume([[mailKey, RESET_LINKS_ON_SIGN_IN]]))) after(() => sendResetLink(user));
+    }
+    return { error: "That email and password don't match.", fields: { email } };
+  }
   // The right password: this attempt shouldn't count against the account or a shared IP.
   await reset(counterKey);
   await refund(ipKey);

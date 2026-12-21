@@ -146,6 +146,24 @@ async function main() {
   // The app creates its database on the first query (the first sign-in), so open it lazily.
   let db: DatabaseSync | null = null;
   const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 })).prepare(sql).get(...p) as T;
+  /** The token in the newest emailed /verify or /reset link to this address. */
+  const lastLink = (email: string, kind: string) =>
+    String(q("SELECT body_text AS t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", email)?.t ?? "").match(new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`))?.[1] ?? "";
+  /** Waits (up to 5 s) for a newer emailed link than `previous`: some emails go out just after the reply. */
+  const nextLink = async (email: string, kind: string, previous = "") => {
+    for (let i = 0; i < 50; i++) {
+      const t = lastLink(email, kind);
+      if (t && t !== previous) return t;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return "";
+  };
+  /** For the few checks that must change the database behind the app's back (e.g. to age a link). */
+  const write = (sql: string, ...p: (string | number)[]) => {
+    const w = new DatabaseSync(DB_PATH, { timeout: 5000 });
+    w.prepare(sql).run(...p);
+    w.close();
+  };
   const snapshotOf = (projectId: number) =>
     JSON.stringify([
       q("SELECT name, status, client_id, developer_id FROM projects WHERE id = ?", projectId),
@@ -249,8 +267,6 @@ async function main() {
   section("Developer sign-up and email confirmation");
   {
     const users = () => Number(q("SELECT COUNT(*) AS n FROM users").n);
-    const lastLink = (email: string, kind: string) =>
-      String(q("SELECT body_text AS t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", email)?.t ?? "").match(new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`))?.[1] ?? "";
     const NIA = { name: "Nia New", email: "nia@attack.test", password: "Nia-pass-12345" };
     const before = users();
     const noTerms = await act("signUp", NIA, { page: "/signup", withState: true });
@@ -291,6 +307,48 @@ async function main() {
     );
     const made = Number(q("SELECT COUNT(*) AS n FROM users WHERE email LIKE 'spam%@attack.test'").n);
     check(made <= 5, "20 sign-ups from one IP make at most 5 accounts", `${made} made`);
+  }
+
+  /* ---------- forgot password ---------- */
+  section("Forgot password");
+  {
+    const emails = () => Number(q("SELECT COUNT(*) AS n FROM emails").n);
+    const sent = emails();
+    const unknown = await act("requestPasswordReset", { email: "ghost@attack.test" }, { page: "/forgot", withState: true });
+    await new Promise((r) => setTimeout(r, 1000));
+    check(emails() === sent, "nothing is emailed for an unknown address");
+    const known = await act("requestPasswordReset", { email: F.email }, { page: "/forgot", withState: true });
+    check(messageOf(known) !== "" && messageOf(known) === messageOf(unknown), "…and the reply is the same as for a known one", messageOf(unknown));
+    const token = await nextLink(F.email, "reset");
+    const ttl = Number(q("SELECT MAX(expires_at) AS e FROM email_tokens WHERE purpose = 'reset'")?.e) - Date.now();
+    check(token.length >= 40 && ttl > 55 * 60_000 && ttl <= 60 * 60_000, "a reset link is emailed, good for an hour", `${Math.round(ttl / 60_000)} min`);
+    check((await page("/portal", F.jar)).status === 200, "frank is signed in somewhere before the reset");
+    const mismatch = await act("resetPassword", { token, password: "Frank-new-pass-123", confirm: "Frank-other-123" }, { page: "/reset", withState: true });
+    check(Boolean(errorOf(mismatch)) && (await login(F.email, F.pw)).r.redirect !== null, "a failed attempt (passwords differ) keeps the old password and the link");
+    await act("resetPassword", { token, password: "Frank-new-pass-123", confirm: "Frank-new-pass-123" }, { page: "/reset", withState: true });
+    check(/\/portal/.test((await login(F.email, "Frank-new-pass-123")).r.redirect ?? ""), "the link sets a new password");
+    check(!(await login(F.email, F.pw)).r.redirect, "…the old one stops working");
+    check((await page("/portal", F.jar)).status !== 200, "…and every old session is signed out");
+    const again = await act("resetPassword", { token, password: "Frank-third-123", confirm: "Frank-third-123" }, { page: "/reset", withState: true });
+    check(/expired|used/i.test(errorOf(again)), "the link works once", errorOf(again));
+
+    await act("requestPasswordReset", { email: F.email }, { page: "/forgot", withState: true });
+    const late = await nextLink(F.email, "reset", token);
+    write("UPDATE email_tokens SET expires_at = ? WHERE purpose = 'reset'", Date.now() - 1);
+    const lateTry = await act("resetPassword", { token: late, password: "Frank-late-pass-123", confirm: "Frank-late-pass-123" }, { page: "/reset", withState: true });
+    check(/expired|used/i.test(errorOf(lateTry)) && !(await login(F.email, "Frank-late-pass-123")).r.redirect, "an expired link does nothing");
+
+    // Clients the upgrade left without a password (it was one the studio had issued) get a link when they try to sign in.
+    write("UPDATE users SET password_hash = 'none', password_reset_required = 1 WHERE email = ?", "nia@attack.test");
+    const tried = await login("nia@attack.test", "Nia-pass-12345");
+    const niaLink = await nextLink("nia@attack.test", "reset");
+    check(!tried.r.redirect && Boolean(niaLink), "an account waiting for a new password gets a set-password link when it tries to sign in");
+    await act("resetPassword", { token: niaLink, password: "Nia-new-pass-123", confirm: "Nia-new-pass-123" }, { page: "/reset", withState: true });
+    check(
+      Number(q("SELECT password_reset_required AS r FROM users WHERE email = ?", "nia@attack.test")?.r) === 0 &&
+        Boolean((await login("nia@attack.test", "Nia-new-pass-123")).r.redirect),
+      "…and can sign in after setting one",
+    );
   }
 
   /* ---------- one client, another's data ---------- */
