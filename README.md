@@ -39,7 +39,7 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 | **Sign-in** | Email and password, or Google for clients. The studio login supports two-step sign-in with an authenticator app |
 | **Email** | Sent through Brevo's free plan, with a weekly check that keeps the key alive and warns before it expires |
 | **Payments** | Dodo Payments in **test mode** while Dodo reviews the business. Live mode is a settings change, not a code change |
-| **Checked** | Security policy, break-in attempts and load tests all run from `npm` scripts (see [Scripts](#scripts)) |
+| **Checked** | Security policy, break-in attempts and load tests all run from `npm` scripts (see [Scripts](#scripts)); the main ones run on every push, and production only updates when they pass |
 | **Next** | Testing whether freelance developers want the client portal as a tool of their own, before building it out |
 
 ## What's inside
@@ -265,6 +265,8 @@ npx vercel --prod
 | `npm run stress` | Builds the app, starts it on a throwaway database, and measures pages and actions under rising load, floods the forms, sends oversized requests and watches memory. Never touches your data or a deployed site |
 | `npm run pitch:check` | Checks the wording and the live copy of the developer pitch page: no prices, one contact address, nothing presented as available before it is. Pass a URL to check a deployment, or `--offline` |
 
+Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `pitch:check --offline` and `security:attack`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
+
 ## Project structure
 
 ```
@@ -305,6 +307,7 @@ scripts/security-check.ts        the security:check script
 scripts/security-attack.ts       the security:attack script
 scripts/stress-test.ts           the stress script
 scripts/pitch-check.ts           the pitch:check script
+.github/workflows/checks.yml     the checks run on every push (required before production goes live)
 public/brand/                    logo, mark and social image (SVG and PNG)
 ```
 
