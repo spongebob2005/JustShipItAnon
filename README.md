@@ -27,6 +27,10 @@
 
 ---
 
+## Launch video
+
+https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
+
 ## Where it stands
 
 | | |
@@ -37,10 +41,6 @@
 | **Payments** | Dodo Payments in **test mode** while Dodo reviews the business. Live mode is a settings change, not a code change |
 | **Checked** | Security policy, break-in attempts and load tests all run from `npm` scripts (see [Scripts](#scripts)) |
 | **Next** | Testing whether freelance developers want the client portal as a tool of their own, before building it out |
-
-## Launch video
-
-https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 
 ## What's inside
 
