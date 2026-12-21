@@ -141,7 +141,7 @@ async function main() {
   }
   // The app creates its database on the first query (the first sign-in), so open it lazily.
   let db: DatabaseSync | null = null;
-  const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true })).prepare(sql).get(...p) as T;
+  const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 })).prepare(sql).get(...p) as T;
 
   /* ---------- admin first sign-in ---------- */
   section("Studio account");
@@ -192,7 +192,7 @@ async function main() {
   }
   {
     const before = Number(q("SELECT COUNT(*) AS n FROM messages").n);
-    await act("postMessage", { project_id: pid, body: "hi from bob" }, { jar: B.jar, page: "/portal" });
+    await act("postMessage", { project_id: pid, body: "hi from bob" }, { jar: B.jar, page: "/portal", withState: true });
     check(Number(q("SELECT COUNT(*) AS n FROM messages").n) === before, "bob can't post in alice's thread");
     await act("reviewDeliverable", { id: del, decision: "approved" }, { jar: B.jar, page: "/portal" });
     check(q("SELECT status FROM deliverables WHERE id = ?", del).status === "in_review", "bob can't approve alice's deliverable");
@@ -237,10 +237,10 @@ async function main() {
   section("Forged requests and injected scripts");
   {
     const before = Number(q("SELECT COUNT(*) AS n FROM messages").n);
-    await act("postMessage", { project_id: pid, body: "csrf" }, { jar: A.jar, page: "/portal", origin: "https://evil.example" });
+    await act("postMessage", { project_id: pid, body: "csrf" }, { jar: A.jar, page: "/portal", origin: "https://evil.example", withState: true });
     check(Number(q("SELECT COUNT(*) AS n FROM messages").n) === before, "an action posted from another site is refused");
     const payload = `<img src=x onerror=alert(1)><script>alert(2)</script>`;
-    await act("postMessage", { project_id: pid, body: payload }, { jar: A.jar, page: "/portal" });
+    await act("postMessage", { project_id: pid, body: payload }, { jar: A.jar, page: "/portal", withState: true });
     await act("updateProfile", { name: payload, company: payload }, { jar: A.jar, page: "/account", withState: true });
     const html = (await page(`/admin/projects/${pid}`, admin)).text;
     check(!html.includes("<script>alert(2)</script>") && !html.includes("<img src=x onerror"), "messages and names render as text, not HTML");
@@ -256,7 +256,8 @@ async function main() {
     };
     // Paid through checkout: what the webhook writes (payments.ts settlePayment).
     const online = await newInvoice("Paid online");
-    const w = new DatabaseSync(DB_PATH);
+    // The server may still be writing (the invoice email); wait for its lock instead of failing.
+    const w = new DatabaseSync(DB_PATH, { timeout: 5000 });
     w.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, paid_via = 'online', payment_id = 'pay_attack' WHERE id = ?").run(Date.now(), online);
     w.close();
     const state = (id: number) => q<{ status: string; paid_via: string | null } | undefined>("SELECT status, paid_via FROM invoices WHERE id = ?", id);
@@ -367,6 +368,30 @@ async function main() {
     await Promise.all(Array.from({ length: 20 }, () => act("submitBrief", { name: "Spam", email: "victim@attack.test", details }, { page: "/start", withState: true })));
     const made = Number(q("SELECT COUNT(*) AS n FROM leads").n) - before;
     check(made <= 2, "20 simultaneous briefs for one email make at most 2 (so at most 2 emails to that inbox)", `${made} made`);
+  }
+
+  /* ---------- message limits ---------- */
+  section("Messages");
+  {
+    const mine = () => Number(q("SELECT COUNT(*) AS n FROM messages WHERE user_id = ?", A.id).n);
+    const thread = `/portal/projects/${pid}`;
+    const blank = await act("postMessage", { project_id: pid, body: "   " }, { jar: A.jar, page: thread, withState: true });
+    check(blank.status === 200 && /Write a message/.test(errorOf(blank)), "a blank message gets a note, not an error page", `HTTP ${blank.status}`);
+
+    const before = mine();
+    let sent = 0;
+    let blocked: Reply | undefined;
+    for (let i = 0; i < 45 && !blocked; i++) {
+      const r = await act("postMessage", { project_id: pid, body: `burst ${i}` }, { jar: A.jar, page: thread, withState: true });
+      if (r.status === 200 && /"ok":true/.test(r.text)) sent++;
+      else blocked = r;
+    }
+    check(
+      blocked?.status === 200 && /too quickly/.test(errorOf(blocked)),
+      "past the limit, a client gets the \"too quickly\" note, not an error page",
+      blocked ? `HTTP ${blocked.status}: ${errorOf(blocked) || "no note"}` : "never blocked",
+    );
+    check(mine() - before === sent, "the blocked message isn't saved", `${sent} sent, ${mine() - before} stored`);
   }
 
   (db as DatabaseSync | null)?.close();

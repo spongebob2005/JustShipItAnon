@@ -190,7 +190,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, 500));
   }
   let db: DatabaseSync | null = null;
-  const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true })).prepare(sql).get(...p) as T;
+  const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 })).prepare(sql).get(...p) as T;
   const count = (table: string) => Number(q(`SELECT COUNT(*) AS n FROM ${table}`).n);
 
   /* ---------- seed ---------- */
@@ -271,10 +271,12 @@ async function main() {
   {
     const before = count("messages");
     let accepted = 0;
+    let slowedDown = 0;
     const r = await load("postMessage", 100, async (i) => {
       const c = clients[i % CLIENTS];
-      const res = await act("postMessage", { project_id: c.pid, body: `storm ${i}` }, { jar: c.jar, page: `/portal/projects/${c.pid}` });
-      if (res.status === 200) accepted++;
+      const res = await act("postMessage", { project_id: c.pid, body: `storm ${i}` }, { jar: c.jar, page: `/portal/projects/${c.pid}`, withState: true });
+      if (res.status === 200 && /"ok":true/.test(res.text)) accepted++;
+      else if (res.status === 200 && /too quickly/.test(errorOf(res))) slowedDown++;
       return res.status;
     }, { total: CLIENTS * 50 });
     const stored = count("messages") - before;
@@ -282,7 +284,7 @@ async function main() {
     check(stored === CLIENTS * 40, "the per-user limit holds exactly under concurrency", `${stored} of ${CLIENTS * 50} (expected ${CLIENTS * 40})`);
     const perUser = q<{ mx: number; mn: number }>("SELECT MAX(n) mx, MIN(n) mn FROM (SELECT COUNT(*) n FROM messages GROUP BY user_id)");
     check(perUser.mx === 40 && perUser.mn === 40, "each client got exactly 40", `min ${perUser.mn}, max ${perUser.mx}`);
-    console.log(`  (rejected posts return HTTP 500: the action throws "sending messages too quickly"; ${r.codes["500"] ?? 0} of them)`);
+    check(slowedDown === CLIENTS * 10 && !r.codes["500"], "every rejected post gets the \"too quickly\" note, not a server error", `${slowedDown} notes, ${r.codes["500"] ?? 0} HTTP 500`);
   }
 
   /* ---------- brief flood ---------- */
@@ -308,7 +310,7 @@ async function main() {
     const big = "x".repeat(2 * 1024 * 1024);
     const c = clients[0];
     const before = count("messages");
-    const m = await act("postMessage", { project_id: c.pid, body: big }, { jar: c.jar, page: "/portal" });
+    const m = await act("postMessage", { project_id: c.pid, body: big }, { jar: c.jar, page: "/portal", withState: true });
     check(count("messages") === before, "a 2 MB message is refused", `HTTP ${m.status}`);
     await act("submitBrief", { name: "Big", email: "big@stress.test", details: "y".repeat(6000) }, { page: "/start", withState: true });
     const bigLead = q<{ len: number } | undefined>("SELECT LENGTH(details) AS len FROM leads WHERE email = 'big@stress.test'");

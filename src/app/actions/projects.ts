@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { get, run, tx } from "@/lib/db";
 import { canAccessProject, logActivity } from "@/lib/queries";
-import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type Invoice, type Milestone } from "@/lib/types";
+import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type FormState, type Invoice, type Milestone } from "@/lib/types";
 import { paymentLocked, projectStatus } from "@/lib/format";
 import { consume, type Limit } from "@/lib/rate-limit";
 import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid, notifyInvoiceSent, notifyMessage } from "@/lib/notify";
@@ -203,22 +203,29 @@ const MESSAGES_PER_USER: Limit = { limit: 40, windowMs: 10 * 60_000 };
 // until the window passes, so a burst can't flood anyone's inbox.
 const MESSAGE_EMAILS_PER_THREAD: Limit = { limit: 6, windowMs: 10 * 60_000 };
 
-export async function postMessage(formData: FormData) {
+// Problems a real person can hit come back as a note above the box (with their text kept),
+// not as a thrown error, which production shows as the generic "Something broke" page.
+export async function postMessage(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   const projectId = Number(formData.get("project_id"));
   if (!(await canAccessProject(user, projectId))) throw new Error("Not found");
-  const body = z.string().trim().min(1).max(5000).parse(formData.get("body"));
+  const raw = String(formData.get("body") ?? "");
+  const fields = { body: raw.slice(0, 5000) };
+  const body = raw.trim();
+  if (!body) return { error: "Write a message first.", fields };
+  if (body.length > 5000) return { error: "That message is over 5,000 characters. Split it into two.", fields };
 
   const postKey = `msg:user:${user.id}`;
-  if (await consume([[postKey, MESSAGES_PER_USER]])) throw new Error("You're sending messages too quickly. Wait a few minutes and try again.");
+  if (await consume([[postKey, MESSAGES_PER_USER]])) return { error: "You're sending messages too quickly. Wait a few minutes and try again.", fields };
 
   await run("INSERT INTO messages (project_id, user_id, body, created_at) VALUES (?, ?, ?, ?)", projectId, user.id, body, Date.now());
   await run("UPDATE projects SET updated_at = ? WHERE id = ?", Date.now(), projectId);
   refresh(projectId);
 
   const emailKey = `msg:email:${projectId}:${user.id}`;
-  if (await consume([[emailKey, MESSAGE_EMAILS_PER_THREAD]])) return;
+  if (await consume([[emailKey, MESSAGE_EMAILS_PER_THREAD]])) return { ok: true };
   await notifyMessage(projectId, user.role, user.name, body);
+  return { ok: true };
 }
 
 /* ---------------- invoices ---------------- */

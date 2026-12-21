@@ -6,7 +6,6 @@ import {
   deleteInvoice,
   deleteMilestone,
   deleteProject,
-  postMessage,
   setInvoiceStatus,
   shipDeliverable,
   toggleMilestone,
@@ -16,6 +15,7 @@ import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, payment
 import { activityOf, clientOptions, deliverablesOf, deliverableTitles, invoicesOf, messagesOf, milestonesOf } from "@/lib/queries";
 import { PROJECT_STATUSES, type Invoice, type Milestone, type ProjectRow, type User } from "@/lib/types";
 import { ConfirmButton, Submit } from "./forms";
+import { MessageForm } from "./message-form";
 import { ReviewForm } from "./review-form";
 import { nowAndNext, ShipmentTrack } from "./shipment-track";
 import { Badge, Empty, Section } from "./ui";
@@ -409,11 +409,7 @@ async function MessagesTab({ project: p, user, limit, more }: { project: Project
           })}
         </ul>
       )}
-      <form action={postMessage} className="mt-6 flex flex-col gap-2 border-t-2 border-line pt-5 sm:flex-row">
-        <input type="hidden" name="project_id" value={p.id} />
-        <textarea name="body" required maxLength={5000} rows={2} className="input flex-1 !min-h-0" aria-label="Message" placeholder={admin ? "Message the client…" : "Message the team…"} />
-        <Submit className="btn btn-ink self-end" pendingText="Sending…">Send message</Submit>
-      </form>
+      <MessageForm projectId={p.id} placeholder={admin ? "Message the client…" : "Message the team…"} />
     </div>
   );
 }
