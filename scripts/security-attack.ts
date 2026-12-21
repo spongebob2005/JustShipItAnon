@@ -370,6 +370,20 @@ async function main() {
     check(made <= 2, "20 simultaneous briefs for one email make at most 2 (so at most 2 emails to that inbox)", `${made} made`);
   }
 
+  /* ---------- project numbers ---------- */
+  section("Project numbers");
+  {
+    const newProject = async (name: string) => {
+      await act("createProject", { name, client_id: B.id, status: "intake" }, { jar: admin, page: "/admin/projects/new" });
+      return Number(q("SELECT id FROM projects WHERE name = ?", name).id);
+    };
+    const gone = await newProject("Deleted soon");
+    await act("deleteProject", { id: gone }, { jar: admin, page: `/admin/projects/${gone}` });
+    const next = await newProject("Made after");
+    check(!q("SELECT id FROM projects WHERE id = ?", gone) && next > gone, "a deleted project's number is never given to a new one", `deleted ${gone}, next got ${next}`);
+    check(Boolean(q("SELECT id FROM invoices WHERE project_id = ?", pid)), "deleting a project leaves other projects' invoices alone");
+  }
+
   /* ---------- message limits ---------- */
   section("Messages");
   {

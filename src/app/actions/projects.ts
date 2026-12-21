@@ -53,8 +53,12 @@ export async function createProject(formData: FormData) {
   const lines = String(formData.get("milestones") ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 30);
 
   const id = await tx(async () => {
+    // The id is the JSI- number: one past the highest ever used, deleted projects included, so a
+    // number (and any old email linking to it) never points at a different project.
     const { id } = await run(
-      "INSERT INTO projects (name, summary, client_id, status, budget_cents, start_date, due_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO projects (id, name, summary, client_id, status, budget_cents, start_date, due_date, created_at, updated_at)
+       VALUES (MAX((SELECT COALESCE(MAX(id), 0) FROM projects), (SELECT COALESCE(MAX(last_id), 0) FROM id_high_water WHERE name = 'projects')) + 1,
+               ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       d.name, d.summary || null, d.client_id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, now, now,
     );
     for (const [i, title] of lines.entries()) {

@@ -169,6 +169,14 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);
 
+-- The highest id a table has ever used, kept when rows are deleted (see projects_keep_high_id in setUp),
+-- so a new project never gets a deleted one's number. (Projects can't use AUTOINCREMENT: five tables
+-- cascade from them, so the copy-and-drop upgrade invoices got would delete their rows.)
+CREATE TABLE IF NOT EXISTS id_high_water (
+  name TEXT PRIMARY KEY,
+  last_id INTEGER NOT NULL
+);
+
 -- A sign-in that passed the password step and now waits for an authenticator-app code.
 CREATE TABLE IF NOT EXISTS login_challenges (
   token_hash TEXT PRIMARY KEY,
@@ -324,6 +332,14 @@ async function setUp(db: Backend) {
       if (!cols.some((col) => col.name === column)) await c.run(ddl, []);
     }
     await rebuildInvoicesWithAutoincrement(c);
+    // Created here, not in SCHEMA: its body has semicolons, which the SCHEMA split would cut.
+    await c.run(
+      `CREATE TRIGGER IF NOT EXISTS projects_keep_high_id AFTER DELETE ON projects BEGIN
+         INSERT OR REPLACE INTO id_high_water (name, last_id)
+           VALUES ('projects', MAX(OLD.id, COALESCE((SELECT last_id FROM id_high_water WHERE name = 'projects'), 0)));
+       END`,
+      [],
+    );
     // Needs the column above. One Google account can belong to one user only (NULLs don't clash).
     await c.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)", []);
     const [{ n }] = (await c.all("SELECT COUNT(*) AS n FROM users", [])) as { n: number }[];
