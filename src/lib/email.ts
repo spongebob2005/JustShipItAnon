@@ -2,7 +2,11 @@ import { after } from "next/server";
 import { brevoAccount, emailFrom, emailMode, gmailAccount } from "./config";
 import { run } from "./db";
 
-export type EmailMessage = { to: string; subject: string; text: string; html: string };
+/**
+ * `secret`: a sign-in or password link inside the message. The copy kept in the emails table has it
+ * blanked out once the message has really gone out, so the database never holds working links.
+ */
+export type EmailMessage = { to: string; subject: string; text: string; html: string; secret?: string };
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -48,10 +52,12 @@ ${cta ? `<p style="margin:22px 0 4px"><a href="${esc(cta.url)}" style="display:i
 
 /** Sends now (or records it in the outbox when no provider is configured). Never throws. */
 export async function sendEmail(msg: EmailMessage): Promise<void> {
+  // Outbox mode delivers nothing (local runs and tests), so there the stored copy is the only copy.
+  const kept = (body: string, status: string) => (msg.secret && status !== "logged" ? body.split(msg.secret).join("[link removed]") : body);
   const record = (status: "sent" | "logged" | "failed", error: string | null = null) =>
     run(
       "INSERT INTO emails (to_email, subject, body_text, body_html, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      msg.to, msg.subject, msg.text, msg.html, status, error, Date.now(),
+      msg.to, msg.subject, kept(msg.text, status), kept(msg.html, status), status, error, Date.now(),
     ).catch((e) => console.error("[email] could not record in the outbox:", e instanceof Error ? e.message : e));
 
   if (emailMode() === "outbox") {

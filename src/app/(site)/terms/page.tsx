@@ -1,0 +1,124 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { LegalPage } from "@/components/legal-page";
+import { site } from "@/content/site";
+
+export const metadata: Metadata = { title: "Terms" };
+
+const CONTACT = site.email;
+const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal">{CONTACT}</a>;
+
+const sections: { title: string; body: React.ReactNode }[] = [
+  {
+    title: "What this is",
+    body: (
+      <p>
+        {site.name} is a tool freelance developers use to run projects with their clients: milestones, deliverables, reviews,
+        messages and invoices. We provide the tool. We aren&apos;t a party to the work, the agreement or the payments between a
+        developer and a client.
+      </p>
+    ),
+  },
+  {
+    title: "Your account",
+    body: (
+      <ul className="list-disc space-y-2 pl-5">
+        <li>Give your real name and an email address you control, and keep your password to yourself.</li>
+        <li>One person per account. You&apos;re responsible for what happens under yours.</li>
+        <li>You must be old enough to enter a contract where you live.</li>
+      </ul>
+    ),
+  },
+  {
+    title: "If you're a developer",
+    body: (
+      <ul className="list-disc space-y-2 pl-5">
+        <li>Invite only people you work with, and only with their agreement.</li>
+        <li>
+          What you promise, deliver and charge is between you and your client: scope, deadlines, quality, invoices, taxes and
+          refunds are yours to handle.
+        </li>
+        <li>Clients pay you directly. {site.name} doesn&apos;t hold, process or take a cut of project money.</li>
+      </ul>
+    ),
+  },
+  {
+    title: "If you're a client",
+    body: (
+      <p>
+        You join through a developer&apos;s invite. Your agreement about the work is with that developer, not with us. If
+        something goes wrong with a project, raise it with them first.
+      </p>
+    ),
+  },
+  {
+    title: "Fair use",
+    body: (
+      <>
+        <p>Don&apos;t use {site.name} to:</p>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>break the law, or share anything you don&apos;t have the right to share;</li>
+          <li>send spam, malware or phishing, or pretend to be someone else;</li>
+          <li>harass anyone;</li>
+          <li>get at accounts or data that aren&apos;t yours, or overload or probe the site.</li>
+        </ul>
+        <p>We may suspend or close accounts that do, without notice when needed to protect others.</p>
+      </>
+    ),
+  },
+  {
+    title: "Your content",
+    body: (
+      <p>
+        What you put in (messages, files, links, invoices) stays yours. You let us store it and show it to the people on that
+        project, only so the site can work. See the <Link href="/privacy" className="font-semibold underline hover:text-signal">privacy notice</Link>{" "}
+        for the details.
+      </p>
+    ),
+  },
+  {
+    title: "Price",
+    body: (
+      <p>
+        {site.name} is free while we&apos;re getting started. If we add paid plans, we&apos;ll say so on the site and by email
+        before anything is charged, and nothing you already use will start costing money without your say-so. We will never
+        take a share of the money clients pay developers.
+      </p>
+    ),
+  },
+  {
+    title: "No guarantees",
+    body: (
+      <p>
+        We work to keep {site.name} running and your data safe, but the site is provided as it is, without promises that it
+        will always be available or free of mistakes. Keep your own copies of anything important. As far as the law allows,
+        we aren&apos;t liable for indirect losses, lost profits or disputes between developers and clients.
+      </p>
+    ),
+  },
+  {
+    title: "Leaving",
+    body: (
+      <p>
+        You can stop using {site.name} at any time; email {mail} and we&apos;ll delete your account. We may close accounts
+        that break these terms.
+      </p>
+    ),
+  },
+  {
+    title: "Changes",
+    body: <p>If these terms change, we&apos;ll update this page and the date at the top, and email you about anything major before it applies.</p>,
+  },
+];
+
+export default function TermsPage() {
+  return (
+    <LegalPage
+      updated="21 December 2026"
+      title="Terms of"
+      accent="use."
+      lead={<>The rules for using {site.name}, in plain words. Questions? Email {mail}.</>}
+      sections={sections}
+    />
+  );
+}

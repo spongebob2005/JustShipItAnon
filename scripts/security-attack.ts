@@ -61,7 +61,11 @@ type Reply = { status: number; text: string; redirect: string | null };
 const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}`;
 
 /** Calls a server action exactly as the browser does. `withState` for (prevState, formData) actions. */
-async function act(name: string, fields: Record<string, string | number>, o: { jar?: Jar; page?: string; withState?: boolean; origin?: string } = {}): Promise<Reply> {
+async function act(
+  name: string,
+  fields: Record<string, string | number>,
+  o: { jar?: Jar; page?: string; withState?: boolean; origin?: string; ip?: string } = {},
+): Promise<Reply> {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(`_1_${k}`, String(v));
   fd.append("0", JSON.stringify(o.withState ? [{}, "$K1"] : ["$K1"])); // root last: React resolves it on arrival
@@ -72,7 +76,7 @@ async function act(name: string, fields: Record<string, string | number>, o: { j
       "Next-Action": ACTION[name],
       Accept: "text/x-component",
       Origin: o.origin ?? BASE,
-      "x-forwarded-for": randomIp(),
+      "x-forwarded-for": o.ip ?? randomIp(),
       ...(o.jar ? { Cookie: o.jar.header() } : {}),
     },
     body: fd,
@@ -90,6 +94,7 @@ async function page(p: string, jar?: Jar) {
 const login = (email: string, password: string, jar = new Jar()) =>
   act("login", { email, password }, { jar, page: "/login", withState: true }).then((r) => ({ jar, r }));
 const errorOf = (r: Reply) => r.text.match(/"error":"([^"]+)"/)?.[1] ?? "";
+const messageOf = (r: Reply) => r.text.match(/"message":"([^"]+)"/)?.[1] ?? "";
 
 /* ------------------------------------------------------------ reporting */
 
@@ -238,6 +243,54 @@ async function main() {
     check(!q("SELECT id FROM projects WHERE name = 'Poached'"), "eve can't open a project for dana's client");
     await act("createProject", { name: "Eve job", client_id: F.id, status: "building" }, { jar: E.jar, page: "/studio/projects/new" });
     check(Number(q("SELECT developer_id AS d FROM projects WHERE name = 'Eve job'")?.d) === dev2Id, "eve can open a project for her own client");
+  }
+
+  /* ---------- developer sign-up ---------- */
+  section("Developer sign-up and email confirmation");
+  {
+    const users = () => Number(q("SELECT COUNT(*) AS n FROM users").n);
+    const lastLink = (email: string, kind: string) =>
+      String(q("SELECT body_text AS t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", email)?.t ?? "").match(new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`))?.[1] ?? "";
+    const NIA = { name: "Nia New", email: "nia@attack.test", password: "Nia-pass-12345" };
+    const before = users();
+    const noTerms = await act("signUp", NIA, { page: "/signup", withState: true });
+    check(/terms/i.test(errorOf(noTerms)) && users() === before, "sign-up without accepting the terms is refused", errorOf(noTerms));
+    const ok = await act("signUp", { ...NIA, terms: "on" }, { page: "/signup", withState: true });
+    const nia = q("SELECT id, is_developer, email_verified_at, terms_accepted_at FROM users WHERE email = ?", NIA.email);
+    check(nia?.is_developer === 1 && nia.email_verified_at === null && Number(nia.terms_accepted_at) > 0, "sign-up makes an unconfirmed developer who accepted the terms");
+    const devBefore = JSON.stringify(q("SELECT name, password_hash, is_developer FROM users WHERE email = ?", DEV.email));
+    const dup = await act("signUp", { name: "Imposter", email: DEV.email.toUpperCase(), password: "Other-pass-12345", terms: "on" }, { page: "/signup", withState: true });
+    check(
+      messageOf(dup) !== "" && messageOf(dup) === messageOf(ok) && !/redirect/.test(dup.redirect ?? ""),
+      "signing up with a taken email gets the same reply as a new one",
+      `${messageOf(ok)} | ${messageOf(dup)}`,
+    );
+    check(JSON.stringify(q("SELECT name, password_hash, is_developer FROM users WHERE email = ?", DEV.email)) === devBefore, "…and changes nothing on that account");
+
+    const s = await login(NIA.email, NIA.password);
+    for (const p of ["/studio", "/portal"]) {
+      const r = await page(p, s.jar);
+      check(r.status === 307 && /\/verify/.test(r.location ?? ""), `an unconfirmed account opening ${p} is sent to /verify`, `${r.status} ${r.location}`);
+    }
+    const token = lastLink(NIA.email, "verify");
+    check(token.length >= 40, "a confirmation link is emailed");
+    check(!lastLink(NIA.email, "verify").includes("undefined"), "the link is complete");
+    const wrong = await act("confirmEmail", { token: token.slice(0, -2) + "xx" }, { page: "/verify", withState: true });
+    check(Boolean(errorOf(wrong)) && q("SELECT email_verified_at AS v FROM users WHERE id = ?", Number(nia?.id))?.v === null, "a wrong link confirms nothing");
+    await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    check(Number(q("SELECT email_verified_at AS v FROM users WHERE id = ?", Number(nia?.id))?.v) > 0, "the link confirms the address");
+    check((await page("/studio", s.jar)).status === 200, "…and then /studio opens");
+    const again = await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    check(/expired|used/i.test(errorOf(again)), "the link works once", errorOf(again));
+
+    const ip = "10.77.77.77";
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        act("signUp", { name: `Spam ${i}`, email: `spam${i}@attack.test`, password: "Spam-pass-12345", terms: "on" }, { page: "/signup", withState: true, ip }),
+      ),
+    );
+    const made = Number(q("SELECT COUNT(*) AS n FROM users WHERE email LIKE 'spam%@attack.test'").n);
+    check(made <= 5, "20 sign-ups from one IP make at most 5 accounts", `${made} made`);
   }
 
   /* ---------- one client, another's data ---------- */
