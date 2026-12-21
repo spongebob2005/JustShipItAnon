@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import { cookies } from "next/headers";
 import {
   createSession,
@@ -17,7 +16,7 @@ import {
   requireUser,
   trustThisDevice,
 } from "@/lib/auth";
-import { get, INITIAL_PASSWORDS_FILE, run, usingTurso } from "@/lib/db";
+import { get, run } from "@/lib/db";
 import { clientIp, consume, type Limit, refund, reset, waitMessage } from "@/lib/rate-limit";
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
 import { safeRedirectPath } from "@/lib/security";
@@ -203,9 +202,6 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   if (parsed.data.next === parsed.data.current) return { error: "Choose a password different from your current one." };
 
   await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", await hashPassword(parsed.data.next), user.id);
-  // The first-run password file has done its job once the studio has its own password.
-  // (Local installs only: with Turso there's no such file, and the filesystem may be read-only.)
-  if (user.role === "admin" && !usingTurso()) fs.rmSync(INITIAL_PASSWORDS_FILE, { force: true });
   // Sign out every other device (anyone holding an old session loses it) and give this browser a fresh session.
   await endAllSessions(user.id);
   await createSession(user.id, user.role);
