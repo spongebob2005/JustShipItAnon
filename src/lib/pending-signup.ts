@@ -24,6 +24,15 @@ export async function pendingSignupIsLive(token: string): Promise<boolean> {
   return Boolean(await get("SELECT 1 AS ok FROM pending_signups WHERE token_hash = ? AND expires_at > ?", hashToken(token), Date.now()));
 }
 
+/** A sign-up's details without using its link up (to check the password first). */
+export async function peekPendingSignup(token: string): Promise<PendingSignup | undefined> {
+  if (!looksLikeToken(token)) return undefined;
+  return get<PendingSignup>(
+    "SELECT email, name, password_hash, terms_accepted_at FROM pending_signups WHERE token_hash = ? AND expires_at > ?",
+    hashToken(token), Date.now(),
+  );
+}
+
 /** Uses up a sign-up's link: its details, or null if the link is wrong, expired or already used. */
 export async function takePendingSignup(token: string): Promise<PendingSignup | null> {
   if (!looksLikeToken(token)) return null;

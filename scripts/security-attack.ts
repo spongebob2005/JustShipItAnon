@@ -291,9 +291,14 @@ async function main() {
     );
     check(JSON.stringify(q("SELECT name, password_hash, is_developer FROM users WHERE email = ?", DEV.email)) === devBefore, "…and changes nothing on that account");
 
-    const wrong = await act("confirmEmail", { token: token.slice(0, -2) + "xx" }, { page: "/verify", withState: true });
+    const wrong = await act("confirmEmail", { token: token.slice(0, -2) + "xx", password: NIA.password }, { page: "/verify", withState: true });
     check(Boolean(errorOf(wrong)) && users() === before, "a wrong link confirms nothing");
-    await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    // Nia opens the squatter's email by mistake: her own password doesn't fit it, so nothing is created.
+    const mixUp = await act("confirmEmail", { token: squatterLink, password: NIA.password }, { page: "/verify", withState: true });
+    check(/password/i.test(errorOf(mixUp)) && users() === before, "a sign-up's link needs the password chosen in that sign-up", errorOf(mixUp));
+    const noPw = await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    check(Boolean(errorOf(noPw)) && users() === before, "…so the link alone confirms nothing");
+    await act("confirmEmail", { token, password: NIA.password }, { page: "/verify", withState: true });
     const nia = q("SELECT id, name, is_developer, email_verified_at, terms_accepted_at FROM users WHERE email = ?", NIA.email);
     check(
       nia?.name === NIA.name && nia.is_developer === 1 && Number(nia.email_verified_at) > 0 && Number(nia.terms_accepted_at) > 0,
@@ -302,9 +307,9 @@ async function main() {
     const s = await login(NIA.email, NIA.password);
     check((await page("/studio", s.jar)).status === 200, "…which signs in with the password chosen in that sign-up and opens /studio");
     check(!(await login(NIA.email, "Squatter-pass-123")).r.redirect, "the earlier sign-up's password doesn't work on it");
-    const late = await act("confirmEmail", { token: squatterLink }, { page: "/verify", withState: true });
+    const late = await act("confirmEmail", { token: squatterLink, password: "Squatter-pass-123" }, { page: "/verify", withState: true });
     check(Boolean(errorOf(late)) && !(await login(NIA.email, "Squatter-pass-123")).r.redirect, "…and its link can't take the account over afterwards", errorOf(late));
-    const again = await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    const again = await act("confirmEmail", { token, password: NIA.password }, { page: "/verify", withState: true });
     check(/expired|used/i.test(errorOf(again)), "the link works once", errorOf(again));
 
     // The guard still stands for any account without a confirmed address.

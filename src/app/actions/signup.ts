@@ -7,9 +7,9 @@ import { appUrl } from "@/lib/config";
 import { get, run } from "@/lib/db";
 import { sendSignupLink, sendVerifyLink, VERIFY_TTL_MS } from "@/lib/account-email";
 import { renderEmail, sendEmail } from "@/lib/email";
-import { hashPassword, MAX_PASSWORD_LENGTH } from "@/lib/password";
+import { hashPassword, MAX_PASSWORD_LENGTH, PasswordChecksBusy, verifyPassword } from "@/lib/password";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
-import { createPendingSignup, dropPendingSignups, takePendingSignup } from "@/lib/pending-signup";
+import { createPendingSignup, dropPendingSignups, peekPendingSignup, takePendingSignup } from "@/lib/pending-signup";
 import { consumeToken } from "@/lib/tokens";
 import type { FormState } from "@/lib/types";
 
@@ -21,6 +21,8 @@ const SIGNUPS_PER_EMAIL: Limit = { limit: 3, windowMs: HOUR };
 // Behind no known proxy every visitor shares one counter, so it's looser.
 const SIGNUPS_IF_NO_IP: Limit = { limit: 50, windowMs: HOUR };
 const RESENDS_PER_USER: Limit = { limit: 3, windowMs: HOUR };
+// Password tries on one sign-up's confirmation link.
+const CONFIRM_TRIES: Limit = { limit: 8, windowMs: HOUR };
 
 /** The same reply whether or not the email already has an account, so the form can't be used to look accounts up. */
 const CHECK_INBOX = "Check your inbox for a link to confirm your email address. It works for 24 hours.";
@@ -85,7 +87,23 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
 /** The button on the page a confirmation link opens. */
 export async function confirmEmail(_: FormState, formData: FormData): Promise<FormState> {
   const token = String(formData.get("token") ?? "");
-  const signup = await takePendingSignup(token);
+  const pending = await peekPendingSignup(token);
+  if (pending) {
+    // Ties the link to whoever started that sign-up: someone who signed up first with your address
+    // can't have you confirm their account (and their password) by clicking their email.
+    const wait = await consume([[`confirm:${token.slice(0, 16)}`, CONFIRM_TRIES]]);
+    if (wait) return { error: waitMessage(wait) };
+    const password = String(formData.get("password") ?? "").slice(0, MAX_PASSWORD_LENGTH);
+    let matches = false;
+    try {
+      matches = password !== "" && (await verifyPassword(password, pending.password_hash));
+    } catch (e) {
+      if (e instanceof PasswordChecksBusy) return { error: "The server is busy. Try again in a few seconds." };
+      throw e;
+    }
+    if (!matches) return { error: "That isn't the password chosen for this sign-up. If you didn't sign up with this link, ignore it." };
+  }
+  const signup = pending && (await takePendingSignup(token));
   if (signup) {
     const now = Date.now();
     const { changes } = await run(
