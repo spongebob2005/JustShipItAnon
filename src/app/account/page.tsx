@@ -75,9 +75,10 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </StatefulForm>
         </Section>
 
-        {user.role === "admin" && !setup && <TwoStepSection user={user} />}
+        {!setup && <TwoStepSection user={user} />}
 
-        {user.role !== "admin" && (google || user.google_email) && (
+        {/* Google sign-in skips the two-step code, so accounts with two-step on don't use it. */}
+        {!user.two_step && (google || user.google_email) && (
           <Section title="Google sign-in">
             {user.google_email ? (
               <>

@@ -1,12 +1,16 @@
-export type Role = "admin" | "client";
+/** Which side of the app a page or action belongs to: a developer's own work, or the client portal. */
+export type Area = "studio" | "portal";
 
 export type User = {
   id: number;
   email: string;
   name: string;
   company: string | null;
-  role: Role;
   created_at: number;
+  /** 1 when the account has the developer side turned on. Any account can also be someone's client. */
+  is_developer: number;
+  /** 1 once the email address is confirmed. */
+  email_verified: number;
   /** 1 while the user is on a generated password they must replace. */
   must_change_password?: number;
   /** Google account email, once they've signed in with Google. */
@@ -25,6 +29,7 @@ export type Project = {
   name: string;
   summary: string | null;
   client_id: number;
+  developer_id: number;
   status: ProjectStatus;
   budget_cents: number;
   start_date: string | null;
@@ -34,6 +39,7 @@ export type Project = {
 };
 
 export type ProjectRow = Project & {
+  developer_name: string;
   client_name: string;
   client_company: string | null;
   client_email: string;
@@ -72,7 +78,8 @@ export type Message = {
   body: string;
   created_at: number;
   author_name: string;
-  author_role: Role;
+  /** 1 when the author is the project's developer. */
+  author_is_developer: number;
 };
 
 export const INVOICE_STATUSES = ["draft", "sent", "paid"] as const;
@@ -93,7 +100,7 @@ export type Invoice = {
   checkout_created_at: number | null;
   /** Dodo payment id once paid online. */
   payment_id: string | null;
-  /** "online" when paid through Dodo Payments, "manual" when the studio marked it paid. */
+  /** "online" when paid through Dodo Payments, "manual" when the developer marked it paid. */
   paid_via: "online" | "manual" | null;
 };
 

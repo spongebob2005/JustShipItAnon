@@ -7,9 +7,7 @@ import { get, run, tx } from "@/lib/db";
 import { decodeFlow, finishGoogleFlow, GOOGLE_COOKIE, GOOGLE_COOKIE_PATH, googleEnabled, GoogleSignInError } from "@/lib/google";
 import { NO_PASSWORD } from "@/lib/password";
 import { safeRedirectPath } from "@/lib/security";
-import type { Role } from "@/lib/types";
-
-type Account = { id: number; role: Role; google_sub: string | null; must_change_password: number };
+type Account = { id: number; is_developer: number; google_sub: string | null; must_change_password: number; two_step: number };
 
 /**
  * Back from Google. Signs in only to an account the studio already created:
@@ -35,7 +33,7 @@ export async function GET(request: NextRequest) {
     // Connecting Google to the account that's signed in now (any Google email; it's their choice).
     const me = await getUser();
     if (!me) redirect("/login?next=/account");
-    if (me.role === "admin") redirect("/account?google=failed");
+    if (me.two_step) redirect("/account?google=failed");
     const owner = await get<{ id: number }>("SELECT id FROM users WHERE google_sub = ?", identity.sub);
     if (owner && owner.id !== me.id) redirect("/account?google=taken");
     await run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, me.id);
@@ -44,13 +42,13 @@ export async function GET(request: NextRequest) {
 
   if (!identity.emailVerified) redirect("/login?error=google_unverified");
 
-  const cols = "id, role, google_sub, must_change_password";
+  const cols = "id, is_developer, google_sub, must_change_password, (totp_secret IS NOT NULL) AS two_step";
   const user =
     (await get<Account>(`SELECT ${cols} FROM users WHERE google_sub = ?`, identity.sub)) ??
     (await get<Account>(`SELECT ${cols} FROM users WHERE email = ?`, identity.email));
-  // The studio account signs in with its password (and two-step code) only. Same answer as an unknown
-  // account, so this doesn't confirm which email is the admin's.
-  if (!user || user.role === "admin") redirect("/login?error=google_no_account");
+  // An account with two-step sign-in on signs in with its password and code only: Google would skip
+  // the code. Same answer as an unknown account, so this doesn't reveal which accounts use two-step.
+  if (!user || user.two_step) redirect("/login?error=google_no_account");
   // The email matches, but this account is already tied to a different Google account.
   if (user.google_sub && user.google_sub !== identity.sub) redirect("/login?error=google_mismatch");
 
@@ -61,7 +59,7 @@ export async function GET(request: NextRequest) {
     if (user.must_change_password) await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", NO_PASSWORD, user.id);
   });
 
-  await createSession(user.id, user.role);
+  await createSession(user.id);
   await trustThisDevice(user.id);
-  redirect(safeRedirectPath(flow?.next, homeFor(user.role)));
+  redirect(safeRedirectPath(flow?.next, homeFor(user)));
 }

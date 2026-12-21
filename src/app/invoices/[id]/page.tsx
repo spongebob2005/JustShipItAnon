@@ -41,8 +41,9 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
     }
   }
   if (returned && inv.status === "paid") returnState = "paid";
-  const canPay = user.role === "client" && inv.status === "sent" && paymentsEnabled();
-  const back = user.role === "admin" ? `/admin/projects/${inv.project_id}` : `/portal/projects/${inv.project_id}`;
+  const isClient = inv.client_id === user.id;
+  const canPay = isClient && inv.status === "sent" && paymentsEnabled();
+  const back = isClient ? `/portal/projects/${inv.project_id}` : `/studio/projects/${inv.project_id}`;
   const st = invoiceStatus[inv.status];
 
   return (

@@ -3,7 +3,7 @@ import { day, pct, projectCode, projectStatus } from "@/lib/format";
 import type { ProjectRow } from "@/lib/types";
 import { Badge, Empty, Progress } from "./ui";
 
-export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base: "/admin/projects" | "/portal/projects" }) {
+export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base: "/studio/projects" | "/portal/projects" }) {
   if (projects.length === 0) return <Empty>No projects yet.</Empty>;
   return (
     <div className="card relative overflow-x-auto">
@@ -11,7 +11,7 @@ export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base:
         <thead>
           <tr>
             <th>Project</th>
-            {base === "/admin/projects" && <th>Client</th>}
+            {base === "/studio/projects" && <th>Client</th>}
             <th>Status</th>
             <th className="w-48">Progress</th>
             <th>Ship date</th>
@@ -30,7 +30,7 @@ export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base:
                     <span className="block font-bold group-hover:underline">{p.name}</span>
                   </Link>
                 </td>
-                {base === "/admin/projects" && <td>{p.client_company ?? p.client_name}</td>}
+                {base === "/studio/projects" && <td>{p.client_company ?? p.client_name}</td>}
                 <td><Badge tone={st.tone}>{st.label}</Badge></td>
                 <td>
                   <div className="flex items-center gap-2">

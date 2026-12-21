@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { hashPassword } from "../src/lib/password";
 import { currentStep, totpCode } from "../src/lib/totp";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -19,7 +20,8 @@ const PORT = Number(process.env.ATTACK_PORT ?? 3199);
 const BASE = `http://localhost:${PORT}`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "jsia-attack-"));
 const DB_PATH = path.join(TMP, "attack.db");
-const ADMIN = { email: "admin@attack.test", seeded: "Seeded-admin-pass-1", pw: "Chosen-admin-pass-2" };
+const DEV = { email: "dev@attack.test", pw: "Dev-pass-one-123" };
+const DEV2 = { email: "eve@attack.test", pw: "Dev-pass-two-123" };
 
 /* ------------------------------------------------------------ tiny browser */
 
@@ -107,8 +109,6 @@ const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/
     NODE_ENV: "production",
     APP_URL: BASE,
     DATABASE_PATH: DB_PATH,
-    ADMIN_EMAIL: ADMIN.email,
-    ADMIN_PASSWORD: ADMIN.seeded,
     TRUSTED_PROXY_HOPS: "1",
     TURSO_DATABASE_URL: "",
     TURSO_AUTH_TOKEN: "",
@@ -119,7 +119,6 @@ const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/
     GMAIL_APP_PASSWORD: "",
     DODO_PAYMENTS_API_KEY: "",
     GOOGLE_CLIENT_ID: "",
-    ADMIN_DISABLE_2FA: "",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -142,46 +141,103 @@ async function main() {
   // The app creates its database on the first query (the first sign-in), so open it lazily.
   let db: DatabaseSync | null = null;
   const q = <T = Record<string, number | string | null>>(sql: string, ...p: (string | number)[]) => (db ??= new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 })).prepare(sql).get(...p) as T;
+  const snapshotOf = (projectId: number) =>
+    JSON.stringify([
+      q("SELECT name, status, client_id, developer_id FROM projects WHERE id = ?", projectId),
+      q("SELECT COUNT(*) n, GROUP_CONCAT(done) d FROM milestones WHERE project_id = ?", projectId),
+      q("SELECT COUNT(*) n, GROUP_CONCAT(status) s FROM deliverables WHERE project_id = ?", projectId),
+      q("SELECT COUNT(*) n, GROUP_CONCAT(status) s FROM invoices WHERE project_id = ?", projectId),
+      q("SELECT COUNT(*) n FROM messages WHERE project_id = ?", projectId),
+    ]);
 
-  /* ---------- admin first sign-in ---------- */
-  section("Studio account");
-  const first = await login(ADMIN.email, ADMIN.seeded);
-  check(/\/account\?setup=1/.test(first.r.redirect ?? ""), "the password from ADMIN_PASSWORD must be replaced at first sign-in", first.r.redirect ?? "no redirect");
-  check((await page("/admin", first.jar)).status === 307, "…and /admin waits until it is");
-  await act("changePassword", { current: ADMIN.seeded, next: ADMIN.pw, confirm: ADMIN.pw }, { jar: first.jar, page: "/account", withState: true });
-  const admin = first.jar;
-  check((await page("/admin", admin)).status === 200, "after choosing a password, the admin dashboard opens");
-  const adminCookieExpiry = new Date(admin.expires.jsia_session ?? 0).getTime() - Date.now();
-  check(adminCookieExpiry > 0 && adminCookieExpiry <= 12 * 3_600_000 + 60_000, "admin sessions last 12 hours at most", `${(adminCookieExpiry / 3_600_000).toFixed(1)} h`);
-
-  /* ---------- setup: clients, project, invoice, deliverable ---------- */
-  async function makeClient(name: string, email: string) {
-    const r = await act("createClient", { name, email, company: "" }, { jar: admin, page: "/admin/clients", withState: true });
-    const temp = r.text.match(/"secret":"([^"]+)"/)?.[1] ?? "";
-    const { jar } = await login(email, temp);
+  /* ---------- accounts ---------- */
+  // Sign-up and invites are checked in their own sections; here the accounts are written straight into
+  // the throwaway database (after the app has created it) so every section starts from the same people.
+  await login("nobody@attack.test", "warm-up"); // the first query creates the tables
+  const seed = new DatabaseSync(DB_PATH, { timeout: 5000 });
+  const addUser = async (email: string, name: string, pw: string, developer: boolean) => {
+    seed.prepare(
+      "INSERT INTO users (email, name, password_hash, role, created_at, is_developer, email_verified_at, terms_accepted_at) VALUES (?, ?, ?, 'client', ?, ?, ?, ?)",
+    ).run(email, name, await hashPassword(pw), Date.now(), developer ? 1 : 0, Date.now(), Date.now());
+    return Number((seed.prepare("SELECT id FROM users WHERE email = ?").get(email) as { id: number }).id);
+  };
+  const link = (developerId: number, clientId: number) =>
+    seed.prepare("INSERT INTO developer_clients (developer_id, client_id, created_at) VALUES (?, ?, ?)").run(developerId, clientId, Date.now());
+  const devId = await addUser(DEV.email, "Dana Dev", DEV.pw, true);
+  const dev2Id = await addUser(DEV2.email, "Eve Dev", DEV2.pw, true);
+  async function makeClient(name: string, email: string, developerId = devId) {
     const pw = `Client-pass-${name}-123`;
-    await act("changePassword", { current: temp, next: pw, confirm: pw }, { jar, page: "/account", withState: true });
-    return { jar, id: Number(q("SELECT id FROM users WHERE email = ?", email).id), email, pw };
+    const id = await addUser(email, name, pw, false);
+    link(developerId, id);
+    return { jar: (await login(email, pw)).jar, id, email, pw };
   }
   const A = await makeClient("Alice", "alice@attack.test");
   const B = await makeClient("Bob", "bob@attack.test");
-  await act("createProject", { name: "Alice site", client_id: A.id, status: "building", milestones: "Design\nBuild" }, { jar: admin, page: "/admin/projects/new" });
-  const pid = Number(q("SELECT id FROM projects WHERE client_id = ?", A.id).id);
-  await act("createInvoice", { project_id: pid, title: "Deposit", amount: "500", send: "on" }, { jar: admin, page: `/admin/projects/${pid}` });
-  const inv = Number(q("SELECT id FROM invoices WHERE project_id = ?", pid).id);
-  await act("shipDeliverable", { project_id: pid, title: "Homepage", url: "https://example.com", notes: "v1" }, { jar: admin, page: `/admin/projects/${pid}` });
-  const del = Number(q("SELECT id FROM deliverables WHERE project_id = ?", pid).id);
-  check(Boolean(pid && inv && del), "test data created");
+  const F = await makeClient("Frank", "frank@attack.test", dev2Id);
+  const C = await makeClient("Carol", "carol@attack.test");
+  seed.close();
+  const D = await login(DEV.email, DEV.pw);
+  const admin = D.jar; // the developer who runs Alice's project
+  const E = await login(DEV2.email, DEV2.pw); // another developer, with a client of her own
 
-  /* ---------- the admin area is invisible ---------- */
-  section("The admin area is invisible to everyone else");
-  for (const p of ["/admin", "/admin/clients", "/admin/outbox", `/admin/projects/${pid}`]) {
-    check((await page(p)).status === 404, `stranger: ${p} is "not found"`);
-    check((await page(p, B.jar)).status === 404, `client: ${p} is "not found"`);
+  /* ---------- setup: project, invoice, deliverable ---------- */
+  await act("createProject", { name: "Alice site", client_id: A.id, status: "building", milestones: "Design\nBuild" }, { jar: admin, page: "/studio/projects/new" });
+  const pid = Number(q("SELECT id FROM projects WHERE client_id = ?", A.id)?.id);
+  await act("createInvoice", { project_id: pid, title: "Deposit", amount: "500", send: "on" }, { jar: admin, page: `/studio/projects/${pid}` });
+  const inv = Number(q("SELECT id FROM invoices WHERE project_id = ?", pid)?.id);
+  await act("shipDeliverable", { project_id: pid, title: "Homepage", url: "https://example.com", notes: "v1" }, { jar: admin, page: `/studio/projects/${pid}` });
+  const del = Number(q("SELECT id FROM deliverables WHERE project_id = ?", pid)?.id);
+  const mil = Number(q("SELECT id FROM milestones WHERE project_id = ?", pid)?.id);
+  check(Boolean(pid && inv && del && mil), "test data created");
+  check(Number(q("SELECT developer_id AS d FROM projects WHERE id = ?", pid)?.d) === devId, "a new project belongs to the developer who made it");
+
+  /* ---------- areas ---------- */
+  section("Developer and client areas");
+  check(/\/studio/.test(D.r.redirect ?? ""), "a developer signs in to /studio", D.r.redirect ?? "no redirect");
+  check(/\/portal/.test((await login(A.email, A.pw)).r.redirect ?? ""), "a client signs in to /portal");
+  const devCookieDays = (new Date(admin.expires.jsia_session ?? 0).getTime() - Date.now()) / 86_400_000;
+  check(devCookieDays > 29 && devCookieDays <= 30.01, "sessions last 30 days", `${devCookieDays.toFixed(1)} days`);
+  for (const p of ["/admin", "/admin/clients", "/admin/outbox", "/admin/leads", `/admin/projects/${pid}`]) {
+    check((await page(p)).status === 404 && (await page(p, A.jar)).status === 404 && (await page(p, admin)).status === 404, `${p} is gone for everyone`);
   }
-  for (const p of ["/portal", "/account", `/invoices/${inv}`]) {
+  {
+    const r = await page("/studio", A.jar);
+    check(r.status === 307 && /\/portal/.test(r.location ?? ""), "a client opening /studio is sent to /portal", `${r.status} ${r.location}`);
+  }
+  for (const p of ["/studio", "/portal", "/account", `/invoices/${inv}`]) {
     const r = await page(p);
     check(r.status === 307 && /\/login/.test(r.location ?? ""), `stranger: ${p} asks to sign in`);
+  }
+
+  /* ---------- one developer, another's work ---------- */
+  section("Developers only see their own work");
+  {
+    for (const p of [`/studio/projects/${pid}`, `/invoices/${inv}`, `/portal/projects/${pid}`]) {
+      const r = await page(p, E.jar);
+      check(r.status === 404 && !r.text.includes("Alice site"), `eve can't open dana's ${p}`, String(r.status));
+    }
+    check(!(await page("/studio", E.jar)).text.includes("Alice site"), "dana's project isn't in eve's list");
+    const before = snapshotOf(pid);
+    const tries: [string, Record<string, string | number>, boolean?][] = [
+      ["updateProject", { id: pid, name: "eve was here", client_id: A.id, status: "done" }],
+      ["deleteProject", { id: pid }],
+      ["addMilestone", { project_id: pid, title: "eve" }],
+      ["toggleMilestone", { id: mil }],
+      ["deleteMilestone", { id: mil }],
+      ["shipDeliverable", { project_id: pid, title: "evil", url: "https://evil.test" }],
+      ["deleteDeliverable", { id: del }],
+      ["reviewDeliverable", { id: del, decision: "approved" }],
+      ["createInvoice", { project_id: pid, title: "Fake", amount: "1", send: "on" }],
+      ["setInvoiceStatus", { id: inv, status: "paid" }],
+      ["deleteInvoice", { id: inv }],
+      ["postMessage", { project_id: pid, body: "eve" }, true],
+    ];
+    for (const [name, fields, withState] of tries) await act(name, fields, { jar: E.jar, page: "/studio", withState });
+    check(snapshotOf(pid) === before, `eve's ${tries.length} attempts on dana's project, by project, milestone, deliverable and invoice id, change nothing`);
+    await act("createProject", { name: "Poached", client_id: A.id, status: "building" }, { jar: E.jar, page: "/studio/projects/new" });
+    check(!q("SELECT id FROM projects WHERE name = 'Poached'"), "eve can't open a project for dana's client");
+    await act("createProject", { name: "Eve job", client_id: F.id, status: "building" }, { jar: E.jar, page: "/studio/projects/new" });
+    check(Number(q("SELECT developer_id AS d FROM projects WHERE name = 'Eve job'")?.d) === dev2Id, "eve can open a project for her own client");
   }
 
   /* ---------- one client, another's data ---------- */
@@ -199,14 +255,14 @@ async function main() {
   }
 
   /* ---------- studio-only actions ---------- */
-  section("Studio-only actions refuse clients and strangers");
+  section("Developer-only actions refuse clients and strangers");
   const snapshot = () =>
     JSON.stringify([
       q("SELECT name, status, client_id FROM projects WHERE id = ?", pid),
       q("SELECT status, amount_cents FROM invoices WHERE id = ?", inv),
       q("SELECT (SELECT COUNT(*) FROM invoices) i, (SELECT COUNT(*) FROM deliverables) d, (SELECT COUNT(*) FROM milestones) m, (SELECT COUNT(*) FROM users) u"),
       q("SELECT password_hash FROM users WHERE id = ?", B.id),
-      q("SELECT totp_pending FROM users WHERE role = 'admin'"),
+      q("SELECT totp_pending FROM users WHERE id = ?", devId),
     ]);
   const attempts: [string, Record<string, string | number>, boolean?][] = [
     ["setInvoiceStatus", { id: inv, status: "paid" }],
@@ -217,9 +273,6 @@ async function main() {
     ["addMilestone", { project_id: pid, title: "x" }],
     ["shipDeliverable", { project_id: pid, title: "evil", url: "https://evil.test" }],
     ["deleteDeliverable", { id: del }],
-    ["createClient", { name: "Mallory", email: "mallory@attack.test" }, true],
-    ["resetClientPassword", { id: B.id }, true],
-    ["convertLead", { id: 1 }, true],
     ["startTwoStep", {}, true],
   ];
   for (const [who, jar] of [["alice (own project)", A.jar], ["bob", B.jar], ["stranger", undefined]] as const) {
@@ -230,7 +283,7 @@ async function main() {
       if (snapshot() === before) unchanged++;
       else check(false, `${who}: ${name} changed something`);
     }
-    check(unchanged === attempts.length, `${who}: all ${attempts.length} studio actions change nothing`);
+    check(unchanged === attempts.length, `${who}: all ${attempts.length} developer actions change nothing`);
   }
 
   /* ---------- CSRF, XSS ---------- */
@@ -242,14 +295,14 @@ async function main() {
     const payload = `<img src=x onerror=alert(1)><script>alert(2)</script>`;
     await act("postMessage", { project_id: pid, body: payload }, { jar: A.jar, page: "/portal", withState: true });
     await act("updateProfile", { name: payload, company: payload }, { jar: A.jar, page: "/account", withState: true });
-    const html = (await page(`/admin/projects/${pid}`, admin)).text;
+    const html = (await page(`/studio/projects/${pid}`, admin)).text;
     check(!html.includes("<script>alert(2)</script>") && !html.includes("<img src=x onerror"), "messages and names render as text, not HTML");
   }
 
   /* ---------- payment records ---------- */
   section("Payment records can't be undone by mistake");
   {
-    const page_ = `/admin/projects/${pid}`;
+    const page_ = `/studio/projects/${pid}`;
     const newInvoice = async (title: string) => {
       await act("createInvoice", { project_id: pid, title, amount: "300", send: "on" }, { jar: admin, page: page_ });
       return Number(q("SELECT id FROM invoices WHERE project_id = ? AND title = ?", pid, title).id);
@@ -312,7 +365,6 @@ async function main() {
     check(blockedAt > 0 && blockedAt <= 9, "one account is blocked after 8 wrong guesses, whatever the IP", `blocked at try ${blockedAt}`);
     check(/Too many attempts/.test(errorOf((await login(B.email, B.pw)).r)), "…including the right password from a new browser while blocked");
 
-    const C = await makeClient("Carol", "carol@attack.test");
     const burst = await Promise.all(Array.from({ length: 40 }, (_, i) => login(C.email, `burst-${i}`)));
     const checked = burst.filter(({ r }) => /don't match/.test(errorOf(r))).length;
     check(checked <= 9, "40 simultaneous guesses are held to the same limit", `${checked} of 40 were checked`);
@@ -326,23 +378,23 @@ async function main() {
   section("Two-step sign-in");
   {
     await act("startTwoStep", {}, { jar: admin, page: "/account", withState: true });
-    const secret = String(q("SELECT totp_pending AS s FROM users WHERE role = 'admin'").s);
+    const secret = String(q("SELECT totp_pending AS s FROM users WHERE id = ?", devId).s);
     check(/^[A-Z2-7]{32}$/.test(secret), "setup creates a 160-bit secret");
-    await act("confirmTwoStep", { password: ADMIN.pw, code: "000000" }, { jar: admin, page: "/account", withState: true });
-    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "a wrong code doesn't turn it on");
+    await act("confirmTwoStep", { password: DEV.pw, code: "000000" }, { jar: admin, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE id = ?", devId).s === null, "a wrong code doesn't turn it on");
     // A stolen session knows no password: it mustn't be able to put the attacker's authenticator on the account.
     await act("confirmTwoStep", { code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
-    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "the right code without the password doesn't turn it on");
+    check(q("SELECT totp_secret AS s FROM users WHERE id = ?", devId).s === null, "the right code without the password doesn't turn it on");
     await act("confirmTwoStep", { password: "Wrong-pass-123456", code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
-    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === null, "the right code with a wrong password doesn't turn it on");
-    const stolen = (await login(ADMIN.email, ADMIN.pw)).jar; // another device signed in before two-step went on
-    check((await page("/admin", stolen)).status === 200, "a second admin session works before two-step is on");
-    await act("confirmTwoStep", { password: ADMIN.pw, code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
-    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === secret, "password + the right code turns it on");
-    check((await page("/admin", stolen)).status === 404, "turning it on signs out every other device");
-    check((await page("/admin", admin)).status === 200, "the browser that turned it on stays signed in");
+    check(q("SELECT totp_secret AS s FROM users WHERE id = ?", devId).s === null, "the right code with a wrong password doesn't turn it on");
+    const stolen = (await login(DEV.email, DEV.pw)).jar; // another device signed in before two-step went on
+    check((await page("/studio", stolen)).status === 200, "a second developer session works before two-step is on");
+    await act("confirmTwoStep", { password: DEV.pw, code: totpCode(secret, currentStep()) }, { jar: admin, page: "/account", withState: true });
+    check(q("SELECT totp_secret AS s FROM users WHERE id = ?", devId).s === secret, "password + the right code turns it on");
+    check((await page("/studio", stolen)).status === 307, "turning it on signs out every other device");
+    check((await page("/studio", admin)).status === 200, "the browser that turned it on stays signed in");
 
-    const pw = await login(ADMIN.email, ADMIN.pw);
+    const pw = await login(DEV.email, DEV.pw);
     check(/"step":"code"/.test(pw.r.text) && !pw.jar.c.jsia_session, "the right password alone doesn't sign in: it asks for a code");
     const noCookie = await act("login", { code: totpCode(secret, currentStep() + 1) }, { page: "/login", withState: true });
     check(/timed out/.test(errorOf(noCookie)), "a code without the password step first is refused");
@@ -350,14 +402,14 @@ async function main() {
     check(/didn't work/.test(errorOf(bad)) && !pw.jar.c.jsia_session, "a wrong code is refused");
     const code = totpCode(secret, currentStep() + 1); // the next step's code is inside the ±1 window
     const good = await act("login", { code }, { jar: pw.jar, page: "/login", withState: true });
-    check(Boolean(pw.jar.c.jsia_session) && /\/admin/.test(good.redirect ?? ""), "password + the right code signs in");
+    check(Boolean(pw.jar.c.jsia_session) && /\/studio/.test(good.redirect ?? ""), "password + the right code signs in");
 
-    const again = await login(ADMIN.email, ADMIN.pw);
+    const again = await login(DEV.email, DEV.pw);
     const replay = await act("login", { code }, { jar: again.jar, page: "/login", withState: true });
     check(!again.jar.c.jsia_session && /didn't work/.test(errorOf(replay)), "the same code can't be used twice");
 
     const offNoPw = await act("disableTwoStep", { code: totpCode(secret, currentStep() + 2) }, { jar: pw.jar, page: "/account", withState: true });
-    check(q("SELECT totp_secret AS s FROM users WHERE role = 'admin'").s === secret, "a code without the password can't turn it off", errorOf(offNoPw));
+    check(q("SELECT totp_secret AS s FROM users WHERE id = ?", devId).s === secret, "a code without the password can't turn it off", errorOf(offNoPw));
   }
 
   /* ---------- public form ---------- */
@@ -374,11 +426,11 @@ async function main() {
   section("Project numbers");
   {
     const newProject = async (name: string) => {
-      await act("createProject", { name, client_id: B.id, status: "intake" }, { jar: admin, page: "/admin/projects/new" });
+      await act("createProject", { name, client_id: B.id, status: "intake" }, { jar: admin, page: "/studio/projects/new" });
       return Number(q("SELECT id FROM projects WHERE name = ?", name).id);
     };
     const gone = await newProject("Deleted soon");
-    await act("deleteProject", { id: gone }, { jar: admin, page: `/admin/projects/${gone}` });
+    await act("deleteProject", { id: gone }, { jar: admin, page: `/studio/projects/${gone}` });
     const next = await newProject("Made after");
     check(!q("SELECT id FROM projects WHERE id = ?", gone) && next > gone, "a deleted project's number is never given to a new one", `deleted ${gone}, next got ${next}`);
     check(Boolean(q("SELECT id FROM invoices WHERE project_id = ?", pid)), "deleting a project leaves other projects' invoices alone");

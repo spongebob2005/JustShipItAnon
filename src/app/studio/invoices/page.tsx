@@ -10,10 +10,10 @@ import { INVOICE_STATUSES } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Invoices" };
 
-export default async function AdminInvoicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  await requireUser("admin");
+export default async function StudioInvoicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const user = await requireUser("studio");
   const query = pageQuery(await searchParams, 50);
-  const [invoices, totals] = await Promise.all([invoicesPage(query), invoiceTotals()]);
+  const [invoices, totals] = await Promise.all([invoicesPage(query, user.id), invoiceTotals(user.id)]);
   const sum = (s: keyof typeof totals) => totals[s];
 
   return (
@@ -26,13 +26,13 @@ export default async function AdminInvoicesPage({ searchParams }: { searchParams
       </div>
       <p className="mb-3 text-sm text-muted">Create invoices from a project page.</p>
       <ListFilters
-        path="/admin/invoices"
+        path="/studio/invoices"
         query={query}
         placeholder="Search invoices, projects or clients"
         statuses={INVOICE_STATUSES.map((s) => ({ value: s, label: invoiceStatus[s].label }))}
       />
-      <InvoiceTable invoices={invoices.rows} admin />
-      <Pager path="/admin/invoices" page={invoices} query={query} />
+      <InvoiceTable invoices={invoices.rows} area="studio" />
+      <Pager path="/studio/invoices" page={invoices} query={query} />
     </>
   );
 }

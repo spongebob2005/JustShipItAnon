@@ -1,25 +1,20 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { logout } from "@/app/actions/auth";
-import { site } from "@/content/site";
 import { get } from "@/lib/db";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
-import type { User } from "@/lib/types";
+import type { Area, User } from "@/lib/types";
 import { NavLinks, type NavItem } from "./nav-links";
 import { ThemeToggle } from "./theme-toggle";
 import { Logo } from "./ui";
 
 /** Counts shown next to nav items: what's waiting on this person. One small COUNT query. */
-async function navFor(user: User): Promise<NavItem[]> {
-  if (user.role === "admin") {
-    const newLeads = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM leads WHERE status = 'new'"))?.n ?? 0;
+async function navFor(user: User, area: Area): Promise<NavItem[]> {
+  if (area === "studio") {
     return [
-      { href: "/admin", label: "Overview", exact: true },
-      { href: "/admin/projects/new", label: "New project" },
-      { href: "/admin/clients", label: "Clients" },
-      { href: "/admin/leads", label: "Leads", count: newLeads, countLabel: "new" },
-      { href: "/admin/invoices", label: "Invoices" },
-      { href: "/admin/outbox", label: "Outbox & setup" },
+      { href: "/studio", label: "Overview", exact: true },
+      { href: "/studio/projects/new", label: "New project" },
+      { href: "/studio/invoices", label: "Invoices" },
       { href: "/account", label: "Account" },
     ];
   }
@@ -38,24 +33,42 @@ async function navFor(user: User): Promise<NavItem[]> {
   ];
 }
 
-export async function AppShell({ user, children }: { user: User; children: React.ReactNode }) {
-  const admin = user.role === "admin";
+/** Does this developer also have a client side (someone else's projects)? Then they get a Studio/Portal switch. */
+async function alsoAClient(user: User) {
+  return Boolean(await get("SELECT 1 AS ok FROM developer_clients WHERE client_id = ? LIMIT 1", user.id));
+}
+
+/**
+ * The signed-in frame. `area` is which side this page belongs to; pages outside both (Account,
+ * an invoice) pass none and get the side the account lands on.
+ */
+export async function AppShell({ user, area, children }: { user: User; area?: Area; children: React.ReactNode }) {
+  const side: Area = area ?? (user.is_developer ? "studio" : "portal");
+  const studio = side === "studio";
+  const showSwitch = Boolean(user.is_developer) && (await alsoAClient(user));
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
       <aside className="no-print sticky top-0 z-40 flex flex-col border-b-2 border-ink bg-paper md:h-dvh md:border-b-0 md:border-r-2">
         <div className="flex items-center justify-between gap-3 px-5 py-4 md:py-6">
-          <Logo href={admin ? "/admin" : "/portal"} />
-          {admin && <span className="bg-signal px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">STUDIO</span>}
+          <Logo href={`/${side}`} />
+          {studio && <span className="bg-signal px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">STUDIO</span>}
         </div>
-        <NavLinks items={await navFor(user)} />
+        {showSwitch && (
+          <nav aria-label="Switch side" className="mx-5 mb-3 grid grid-cols-2 border-2 border-ink text-center text-xs font-semibold">
+            <Link href="/studio" aria-current={studio ? "page" : undefined} className={`px-2 py-1.5 ${studio ? "bg-ink text-paper" : "hover:text-signal"}`}>
+              Studio
+            </Link>
+            <Link href="/portal" aria-current={!studio ? "page" : undefined} className={`px-2 py-1.5 ${!studio ? "bg-ink text-paper" : "hover:text-signal"}`}>
+              Portal
+            </Link>
+          </nav>
+        )}
+        <NavLinks items={await navFor(user, side)} />
         <div className="mt-auto hidden border-t-2 border-ink p-4 md:block">
           <p className="truncate text-sm font-semibold">{user.name}</p>
           <p className="truncate text-xs text-muted">{user.company ?? user.email}</p>
           <div className="mt-3 flex items-center justify-between gap-2">
-            {!admin && (
-              <a href={`mailto:${site.email}`} className="text-xs underline underline-offset-2 hover:text-signal">Email the studio</a>
-            )}
             <div className="ml-auto flex items-center gap-2">
               <ThemeToggle initial={theme} compact />
               <form action={logout}>

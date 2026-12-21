@@ -30,7 +30,7 @@ function CodeInput() {
   );
 }
 
-/** Account → Two-step sign-in, for the studio account only. */
+/** Account → Two-step sign-in, for any account. */
 export async function TwoStepSection({ user }: { user: User }) {
   if (user.two_step) {
     return (

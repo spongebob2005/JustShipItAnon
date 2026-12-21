@@ -1,14 +1,12 @@
 import crypto from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { get, run } from "./db";
-import type { Role, User } from "./types";
+import type { Area, User } from "./types";
 
 export const SESSION_COOKIE = "jsia_session";
 const SESSION_DAYS = 30;
-// The studio account can do everything, so a forgotten tab or stolen cookie is good for half a day at most.
-const ADMIN_SESSION_HOURS = 12;
 
 const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
@@ -24,9 +22,9 @@ export function generatePassword() {
   return chars.match(/.{4}/g)!.join("-");
 }
 
-export async function createSession(userId: number, role: Role) {
+export async function createSession(userId: number) {
   const token = crypto.randomBytes(32).toString("base64url");
-  const expires = Date.now() + (role === "admin" ? ADMIN_SESSION_HOURS * 3_600_000 : SESSION_DAYS * 86_400_000);
+  const expires = Date.now() + SESSION_DAYS * 86_400_000;
   await run("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)", sha256(token), userId, expires);
   await run("DELETE FROM sessions WHERE expires_at < ?", Date.now());
   (await cookies()).set(SESSION_COOKIE, token, {
@@ -54,7 +52,8 @@ export const getUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const user = await get<User>(
-    `SELECT u.id, u.email, u.name, u.company, u.role, u.created_at, u.must_change_password, u.google_email,
+    `SELECT u.id, u.email, u.name, u.company, u.created_at, u.is_developer, (u.email_verified_at IS NOT NULL) AS email_verified,
+            u.must_change_password, u.google_email,
             (u.password_hash LIKE 'scrypt$%' OR u.password_hash LIKE '$2%') AS has_password,
             (u.totp_secret IS NOT NULL) AS two_step
        FROM sessions s JOIN users u ON u.id = s.user_id
@@ -65,24 +64,32 @@ export const getUser = cache(async (): Promise<User | null> => {
   return user ?? null;
 });
 
-export const homeFor = (role: Role) => (role === "admin" ? "/admin" : "/portal");
+/** Where an account lands after signing in: the developer area if it has one, else the client portal. */
+export const homeFor = (user: Pick<User, "is_developer">): "/studio" | "/portal" => (user.is_developer ? "/studio" : "/portal");
+
+/** Where an account goes until it has confirmed its email address. */
+export const VERIFY_PATH = "/verify";
 
 /** Where a user with a temporary password is sent until they choose their own. */
 export const PASSWORD_SETUP_PATH = "/account?setup=1";
 
 /**
- * Use in pages, layouts and every server action. Users still on a temporary password are sent to
- * set their own first; only the account page and the password change itself pass `allowTemporaryPassword`.
+ * Use in pages, layouts and every server action. Strangers go to /login. Accounts that haven't
+ * confirmed their email go to /verify, and accounts on a temporary password set their own first;
+ * only the pages that deal with those pass `allowUnverified` / `allowTemporaryPassword`.
  *
- * Studio-only pages and actions answer anyone who isn't the signed-in admin with the ordinary 404,
- * not a redirect to /login, so a stranger can't tell an admin area exists.
+ * The studio area (a developer's own work) needs the developer side turned on; anyone else is sent
+ * to the portal. Which projects someone may touch is checked separately (queries.ts: ownedProject).
  */
-export async function requireUser(role?: Role, { allowTemporaryPassword = false } = {}): Promise<User> {
+export async function requireUser(
+  area?: Area,
+  { allowTemporaryPassword = false, allowUnverified = false }: { allowTemporaryPassword?: boolean; allowUnverified?: boolean } = {},
+): Promise<User> {
   const user = await getUser();
-  if (role === "admin" && user?.role !== "admin") notFound();
   if (!user) redirect("/login");
   if (user.must_change_password && !allowTemporaryPassword) redirect(PASSWORD_SETUP_PATH);
-  if (role && user.role !== role) redirect(homeFor(user.role));
+  if (!user.email_verified && !allowUnverified) redirect(VERIFY_PATH);
+  if (area === "studio" && !user.is_developer) redirect("/portal");
   return user;
 }
 

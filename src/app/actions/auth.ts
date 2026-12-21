@@ -21,7 +21,7 @@ import { clientIp, consume, type Limit, refund, reset, waitMessage } from "@/lib
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
 import { safeRedirectPath } from "@/lib/security";
 import { newTotpSecret, verifyTotp } from "@/lib/totp";
-import type { FormState, Role } from "@/lib/types";
+import type { FormState } from "@/lib/types";
 
 // Hash of a random string; compared against when the email is unknown so timing doesn't leak which emails exist.
 const DUMMY_HASH = hashPasswordSync("timing-equalizer-not-a-password");
@@ -50,8 +50,8 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
   const password = String(formData.get("password") ?? "").slice(0, MAX_PASSWORD_LENGTH);
   if (!email || !password) return { error: "Enter your email and password.", fields: { email } };
 
-  const user = await get<{ id: number; password_hash: string; role: Role; must_change_password: number; totp_secret: string | null }>(
-    "SELECT id, password_hash, role, must_change_password, totp_secret FROM users WHERE email = ?",
+  const user = await get<SignInAccount & { password_hash: string; totp_secret: string | null }>(
+    "SELECT id, password_hash, is_developer, must_change_password, totp_secret FROM users WHERE email = ?",
     email,
   );
   const device = await currentDeviceHash();
@@ -88,7 +88,7 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
   // Upgrade older (bcrypt) hashes now that we have the password.
   if (needsRehash(user.password_hash)) await run("UPDATE users SET password_hash = ? WHERE id = ?", await hashPassword(password), user.id);
 
-  if (user.totp_secret && process.env.ADMIN_DISABLE_2FA !== "1") {
+  if (user.totp_secret) {
     // Password right; now the authenticator-app code. Nothing is signed in until that's right too.
     const token = crypto.randomBytes(32).toString("base64url");
     await run("DELETE FROM login_challenges WHERE expires_at < ? OR user_id = ?", Date.now(), user.id);
@@ -102,16 +102,17 @@ export async function login(_: FormState, formData: FormData): Promise<FormState
     });
     return { step: "code", fields: { email } };
   }
-  if (user.totp_secret) console.warn(`[security] ADMIN_DISABLE_2FA=1: user ${user.id} signed in without a two-step code.`);
   await startSignedInSession(user, formData);
 }
 
+type SignInAccount = { id: number; is_developer: number; must_change_password: number };
+
 /** Signs the user in on this browser and sends them on (to set a password first, if theirs is temporary). */
-async function startSignedInSession(user: { id: number; role: Role; must_change_password: number }, formData: FormData): Promise<never> {
-  await createSession(user.id, user.role);
+async function startSignedInSession(user: SignInAccount, formData: FormData): Promise<never> {
+  await createSession(user.id);
   await trustThisDevice(user.id);
   if (user.must_change_password) redirect(PASSWORD_SETUP_PATH);
-  redirect(safeRedirectPath(formData.get("next"), homeFor(user.role)));
+  redirect(safeRedirectPath(formData.get("next"), homeFor(user)));
 }
 
 /** Second step of a two-step sign-in: the 6-digit code from the authenticator app. */
@@ -128,8 +129,8 @@ async function finishWithCode(formData: FormData): Promise<FormState> {
     jar.delete(CHALLENGE_COOKIE);
     return expired;
   }
-  const user = await get<{ id: number; role: Role; must_change_password: number; totp_secret: string | null; totp_last_step: number | null }>(
-    "SELECT id, role, must_change_password, totp_secret, totp_last_step FROM users WHERE id = ?",
+  const user = await get<SignInAccount & { totp_secret: string | null; totp_last_step: number | null }>(
+    "SELECT id, is_developer, must_change_password, totp_secret, totp_last_step FROM users WHERE id = ?",
     challenge.user_id,
   );
   if (!user?.totp_secret) return expired;
@@ -178,7 +179,7 @@ const PasswordChange = z
   .refine((v) => v.next === v.confirm, { message: "New passwords don't match." });
 
 export async function changePassword(_: FormState, formData: FormData): Promise<FormState> {
-  const user = await requireUser(undefined, { allowTemporaryPassword: true });
+  const user = await requireUser(undefined, { allowTemporaryPassword: true, allowUnverified: true });
   const parsed = PasswordChange.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
@@ -204,20 +205,19 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", await hashPassword(parsed.data.next), user.id);
   // Sign out every other device (anyone holding an old session loses it) and give this browser a fresh session.
   await endAllSessions(user.id);
-  await createSession(user.id, user.role);
-  if (user.must_change_password) redirect(homeFor(user.role));
+  await createSession(user.id);
+  if (user.must_change_password) redirect(homeFor(user));
   if (settingFirstPassword) return { ok: true, message: "Password set. You can now sign in with your email and password, or with Google." };
   return { ok: true, message: "Password updated. Every other device has been signed out." };
 }
 
-// Same limits as when the studio creates a client (actions/clients.ts).
 const Profile = z.object({
   name: z.string().trim().min(1, "Name can't be empty.").max(120, "Name is too long (120 characters at most)."),
   company: z.string().trim().max(160, "Company is too long (160 characters at most).").optional(),
 });
 
 export async function updateProfile(_: FormState, formData: FormData): Promise<FormState> {
-  const user = await requireUser(undefined, { allowTemporaryPassword: true });
+  const user = await requireUser(undefined, { allowTemporaryPassword: true, allowUnverified: true });
   const parsed = Profile.safeParse({ name: formData.get("name") ?? "", company: formData.get("company") ?? "" });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { name, company } = parsed.data;
@@ -235,7 +235,7 @@ export async function unlinkGoogle(): Promise<FormState> {
   return { ok: true, message: "Google disconnected. Sign in with your email and password from now on." };
 }
 
-/* ---------------- two-step sign-in (studio account) ---------------- */
+/* ---------------- two-step sign-in (any account) ---------------- */
 
 const codeField = (formData: FormData) => String(formData.get("code") ?? "");
 
@@ -262,15 +262,15 @@ async function checkCurrentPassword(userId: number, formData: FormData): Promise
 }
 
 /** After a two-step change: sign out every other device and drop half-finished sign-ins; this browser gets a fresh session. */
-async function restartSessions(user: { id: number; role: Role }) {
+async function restartSessions(user: { id: number }) {
   await endAllSessions(user.id);
   await run("DELETE FROM login_challenges WHERE user_id = ?", user.id);
-  await createSession(user.id, user.role);
+  await createSession(user.id);
 }
 
 /** Starts setting up an authenticator app: a fresh secret, shown on Account as a QR code until confirmed. */
 export async function startTwoStep(): Promise<FormState> {
-  const user = await requireUser("admin");
+  const user = await requireUser();
   await run("UPDATE users SET totp_pending = ? WHERE id = ?", newTotpSecret(), user.id);
   revalidatePath("/account");
   return { ok: true };
@@ -278,7 +278,7 @@ export async function startTwoStep(): Promise<FormState> {
 
 /** Finishes setup once the app shows a working code, so nobody is locked out by a mis-scanned QR code. */
 export async function confirmTwoStep(_: FormState, formData: FormData): Promise<FormState> {
-  const user = await requireUser("admin");
+  const user = await requireUser();
   const passwordError = await checkCurrentPassword(user.id, formData);
   if (passwordError) return { error: passwordError };
   const wait = await consume([[`2fa:user:${user.id}`, CODE_CHECKS_PER_USER]]);
@@ -291,13 +291,12 @@ export async function confirmTwoStep(_: FormState, formData: FormData): Promise<
   await reset(`2fa:user:${user.id}`);
   await restartSessions(user);
   revalidatePath("/account");
-  revalidatePath("/admin");
   return { ok: true, message: "Two-step sign-in is on, and every other device has been signed out. You'll need a code from the app every time you sign in." };
 }
 
 /** Turns two-step sign-in off; needs the password and a current code, so a stolen session alone can't. */
 export async function disableTwoStep(_: FormState, formData: FormData): Promise<FormState> {
-  const user = await requireUser("admin");
+  const user = await requireUser();
   const passwordError = await checkCurrentPassword(user.id, formData);
   if (passwordError) return { error: passwordError };
   const wait = await consume([[`2fa:user:${user.id}`, CODE_CHECKS_PER_USER]]);
@@ -312,6 +311,5 @@ export async function disableTwoStep(_: FormState, formData: FormData): Promise<
   await reset(`2fa:user:${user.id}`);
   await restartSessions(user);
   revalidatePath("/account");
-  revalidatePath("/admin");
   return { ok: true, message: "Two-step sign-in is off." };
 }

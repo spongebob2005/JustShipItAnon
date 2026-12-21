@@ -1,6 +1,6 @@
 "use server";
 
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import type { Currency } from "dodopayments/resources/misc";
 import { appUrl, currency, paymentsEnabled } from "@/lib/config";
@@ -23,11 +23,13 @@ const CHECKOUT_LOCK_MS = 30_000;
  * goes to the invoice page (paid or processing); if it's still open and recent, they go back to it.
  */
 export async function payInvoice(formData: FormData) {
-  const user = await requireUser("client");
+  const user = await requireUser("portal");
   if (!paymentsEnabled()) throw new Error("Online payments are not set up.");
 
-  // invoiceFor 404s unless this client owns the invoice and it has been sent.
+  // invoiceFor 404s unless this account is the invoice's client (and it has been sent) or its developer;
+  // only the client pays.
   const inv = await invoiceFor(user, Number(formData.get("id")));
+  if (inv.client_id !== user.id) notFound();
   if (inv.status !== "sent") redirect(`/invoices/${inv.id}`);
 
   // One "Pay" click per invoice at a time, so two quick clicks can't open two checkouts. The lock is

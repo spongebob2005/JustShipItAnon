@@ -13,8 +13,8 @@ import { safeRedirectPath } from "@/lib/security";
 export async function GET(request: NextRequest) {
   if (!googleEnabled()) redirect("/login?error=google_off");
   const me = await getUser();
-  // The studio account never uses Google (see the callback).
-  if (me?.role === "admin") redirect("/account");
+  // Accounts with two-step sign-in on don't use Google: it would skip the code (see the callback).
+  if (me?.two_step) redirect("/account");
   const link = request.nextUrl.searchParams.get("link") === "1" && Boolean(me);
   const next = safeRedirectPath(request.nextUrl.searchParams.get("next"), "");
   const { url, flow } = startGoogleFlow(`${await appUrl()}/api/auth/google/callback`, next, link);

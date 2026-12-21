@@ -11,8 +11,8 @@ import { PROJECT_STATUSES } from "@/lib/types";
 export const metadata: Metadata = { title: "New project" };
 
 export default async function NewProjectPage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
-  await requireUser("admin");
-  const clients = await clientOptions();
+  const user = await requireUser("studio");
+  const clients = await clientOptions(user.id);
   const { client } = await searchParams;
 
   return (
@@ -20,7 +20,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
       <PageHeader kicker="Open a new shipment" title="New project" />
       {clients.length === 0 ? (
         <Empty>
-          You need a client first. <Link href="/admin/clients" className="font-semibold underline">Create a client account →</Link>
+          You need a client first. <Link href="/studio/clients" className="font-semibold underline">Invite a client →</Link>
         </Empty>
       ) : (
         <Section title="Project details" className="max-w-3xl">

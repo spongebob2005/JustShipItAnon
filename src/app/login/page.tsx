@@ -32,7 +32,7 @@ const SAMPLE_ROUTE = [
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const user = await getUser();
-  if (user) redirect(homeFor(user.role));
+  if (user) redirect(homeFor(user));
   const { next: rawNext, error } = await searchParams;
   const next = safeRedirectPath(rawNext, "");
   const google = googleEnabled();
