@@ -367,6 +367,88 @@ async function main() {
     );
   }
 
+  /* ---------- invites ---------- */
+  section("Invites");
+  {
+    const inviteLink = (email: string) =>
+      String(q("SELECT body_text AS t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", email)?.t ?? "").match(/\/invite\/([A-Za-z0-9_-]{43})/)?.[1] ?? "";
+    const linked = (devId: number, clientId: number) => Boolean(q("SELECT 1 AS ok FROM developer_clients WHERE developer_id = ? AND client_id = ?", devId, clientId));
+    const invite = (jar: Jar, name: string, email: string) => act("inviteClient", { name, email }, { jar, page: "/studio/clients", withState: true });
+
+    check(!("createClient" in ACTION) && !("resetClientPassword" in ACTION) && !("convertLead" in ACTION), "no action lets a developer create a client's password or reset one");
+    const self = await invite(admin, "Me", DEV.email);
+    check(/yourself/i.test(errorOf(self)) && !inviteLink(DEV.email), "a developer can't invite their own email", errorOf(self));
+
+    // Eve invites Bob (who has an account, as Dana's client) and a stranger: she learns nothing from either reply.
+    const known = await invite(E.jar, "Robert", B.email);
+    const fresh = await invite(E.jar, "Gina", "gina@attack.test");
+    check(
+      messageOf(known) !== "" && messageOf(known).replace(B.email, "X") === messageOf(fresh).replace("gina@attack.test", "X"),
+      "inviting an email that has an account gets the same reply as one that doesn't",
+      `${messageOf(known)} | ${messageOf(fresh)}`,
+    );
+    const evePage = (await page("/studio/clients", E.jar)).text;
+    check(evePage.includes("Robert") && !evePage.includes("Bob"), "…and her Clients page shows only what she typed until the invite is accepted");
+
+    // A new person accepts: sets a password, accepts the terms, and lands in their portal.
+    const ginaToken = inviteLink("gina@attack.test");
+    check((await page(`/invite/${ginaToken}`)).status === 200, "the invite link opens");
+    const noTerms = await act("acceptInvite", { token: ginaToken, name: "Gina", password: "Gina-pass-12345" }, { page: `/invite/${ginaToken}`, withState: true });
+    check(/terms/i.test(errorOf(noTerms)) && !q("SELECT id FROM users WHERE email = 'gina@attack.test'"), "accepting as a new account needs the terms", errorOf(noTerms));
+    const gJar = new Jar();
+    const g = await act("acceptInvite", { token: ginaToken, name: "Gina", password: "Gina-pass-12345", terms: "on" }, { jar: gJar, page: `/invite/${ginaToken}`, withState: true });
+    const gina = q("SELECT id, is_developer, email_verified_at, terms_accepted_at FROM users WHERE email = 'gina@attack.test'");
+    check(
+      Boolean(gina) && gina.is_developer === 0 && Number(gina.email_verified_at) > 0 && Number(gina.terms_accepted_at) > 0 && linked(dev2Id, Number(gina.id)),
+      "…creates a confirmed client account linked to that developer",
+    );
+    check(/\/portal/.test(g.redirect ?? "") && (await page("/portal", gJar)).status === 200, "…and signs them in to /portal");
+    const reuse = await act("acceptInvite", { token: ginaToken, name: "Again", password: "Again-pass-12345", terms: "on" }, { page: `/invite/${ginaToken}`, withState: true });
+    check(Boolean(errorOf(reuse)), "the link works once", errorOf(reuse));
+
+    // Bob's invite, opened while signed in as someone else, links nothing.
+    const bobToken = inviteLink(B.email);
+    check(!linked(dev2Id, C.id), "carol (signed in, dana's client) isn't eve's client");
+    const wrongPage = (await page(`/invite/${bobToken}`, C.jar)).text;
+    check(/another email/i.test(wrongPage), "opening an invite signed in as another account says it's for another email");
+    await act("acceptInvite", { token: bobToken }, { jar: C.jar, page: `/invite/${bobToken}`, withState: true });
+    check(!linked(dev2Id, C.id), "…and accepting it there links nothing");
+    const asNew = await act("acceptInvite", { token: bobToken, name: "Bob 2", password: "Bob-two-pass-123", terms: "on" }, { page: `/invite/${bobToken}`, withState: true });
+    check(Boolean(errorOf(asNew)) && Number(q("SELECT COUNT(*) AS n FROM users WHERE email = ?", B.email).n) === 1 && !linked(dev2Id, B.id), "an invite to an existing account can't make a second account or skip signing in");
+    await act("acceptInvite", { token: bobToken }, { jar: B.jar, page: `/invite/${bobToken}`, withState: true });
+    check(linked(dev2Id, B.id) && linked(devId, B.id), "the invited account, signed in, accepts and now works with both developers");
+
+    // Cancelled and expired invites do nothing.
+    await invite(admin, "Hal", "hal@attack.test");
+    const halToken = inviteLink("hal@attack.test");
+    await act("cancelInvite", { email: "hal@attack.test" }, { jar: admin, page: "/studio/clients" });
+    const cancelled = await act("acceptInvite", { token: halToken, name: "Hal", password: "Hal-pass-123456", terms: "on" }, { page: `/invite/${halToken}`, withState: true });
+    check(Boolean(errorOf(cancelled)) && !q("SELECT id FROM users WHERE email = 'hal@attack.test'"), "a cancelled invite does nothing");
+    await invite(admin, "Ivy", "ivy@attack.test");
+    const ivyToken = inviteLink("ivy@attack.test");
+    const ttl = Number(q("SELECT expires_at AS e FROM invites WHERE email = 'ivy@attack.test' AND cancelled_at IS NULL")?.e) - Date.now();
+    check(ttl > 6.9 * 86_400_000 && ttl <= 7 * 86_400_000, "invites last 7 days", `${(ttl / 86_400_000).toFixed(2)} days`);
+    write("UPDATE invites SET expires_at = ? WHERE email = 'ivy@attack.test'", Date.now() - 1);
+    const expired = await act("acceptInvite", { token: ivyToken, name: "Ivy", password: "Ivy-pass-123456", terms: "on" }, { page: `/invite/${ivyToken}`, withState: true });
+    check(Boolean(errorOf(expired)) && !q("SELECT id FROM users WHERE email = 'ivy@attack.test'"), "an expired invite does nothing");
+    await act("cancelInvite", { email: "gina@attack.test" }, { jar: E.jar, page: "/studio/clients" });
+    check(linked(dev2Id, Number(gina?.id)), "cancelling never undoes an accepted invite");
+    await act("cancelInvite", { email: "robert-not-mine@attack.test" }, { jar: admin, page: "/studio/clients" });
+
+    // Dana accepts Eve's invite: Eve's project for her shows in Dana's portal, never in her studio.
+    await invite(E.jar, "Dana", DEV.email);
+    await act("acceptInvite", { token: inviteLink(DEV.email) }, { jar: admin, page: "/invite", withState: true });
+    check(linked(dev2Id, devId), "a developer can accept another developer's invite");
+    await act("createProject", { name: "Eve builds for Dana", client_id: devId, status: "building" }, { jar: E.jar, page: "/studio/projects/new" });
+    const crossId = Number(q("SELECT id FROM projects WHERE name = 'Eve builds for Dana'")?.id);
+    const studioHtml = (await page("/studio", admin)).text;
+    check(crossId > 0 && !studioHtml.includes("Eve builds for Dana") && (await page(`/studio/projects/${crossId}`, admin)).status === 404, "…and that project never shows in her own studio");
+    check((await page("/portal", admin)).text.includes("Eve builds for Dana") && (await page(`/portal/projects/${crossId}`, admin)).status === 200, "…only in her portal");
+    check(/Portal/.test(studioHtml) && /aria-label="Switch side"/.test(studioHtml), "…and she gets a Studio/Portal switch");
+    await act("updateProject", { id: crossId, name: "Dana was here", client_id: devId, status: "done" }, { jar: admin, page: "/studio" });
+    check(q("SELECT name FROM projects WHERE id = ?", crossId)?.name === "Eve builds for Dana", "…where she can't change it as if it were hers");
+  }
+
   /* ---------- one client, another's data ---------- */
   section("Clients only see their own work");
   for (const p of [`/portal/projects/${pid}`, `/invoices/${inv}`]) {
