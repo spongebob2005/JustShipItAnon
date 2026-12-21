@@ -5,10 +5,11 @@ import { z } from "zod";
 import { getUser, homeFor, requireUser } from "@/lib/auth";
 import { appUrl } from "@/lib/config";
 import { get, run } from "@/lib/db";
-import { sendVerifyLink } from "@/lib/account-email";
+import { sendSignupLink, sendVerifyLink, VERIFY_TTL_MS } from "@/lib/account-email";
 import { renderEmail, sendEmail } from "@/lib/email";
 import { hashPassword, MAX_PASSWORD_LENGTH } from "@/lib/password";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
+import { createPendingSignup, dropPendingSignups, takePendingSignup } from "@/lib/pending-signup";
 import { consumeToken } from "@/lib/tokens";
 import type { FormState } from "@/lib/types";
 
@@ -48,26 +49,22 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
   ]);
   if (wait) return { error: waitMessage(wait), fields };
 
-  // Hashed whether or not the account is new, so the reply takes the same time either way.
+  // Hashed whether or not the address is taken, so the reply takes the same time either way.
   const passwordHash = await hashPassword(password);
-  const now = Date.now();
-  const { changes, id } = await run(
-    `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, terms_accepted_at)
-     VALUES (?, ?, ?, 'client', ?, 1, ?) ON CONFLICT (email) DO NOTHING`,
-    email, name, passwordHash, now, now,
-  );
-  if (changes) {
-    await sendVerifyLink({ id, email, name });
-    return { ok: true, message: CHECK_INBOX };
-  }
-
-  // Taken. Nothing about that account changes; its owner gets a note (or a new link, if they never confirmed).
   const existing = await get<{ id: number; email: string; name: string; email_verified_at: number | null }>(
     "SELECT id, email, name, email_verified_at FROM users WHERE email = ?",
     email,
   );
-  if (existing && !existing.email_verified_at) await sendVerifyLink(existing);
-  else if (existing) {
+  if (!existing) {
+    // No account yet: it's created only when this sign-up's link is used (see confirmEmail).
+    const token = await createPendingSignup({ email, name, password_hash: passwordHash, terms_accepted_at: Date.now() }, VERIFY_TTL_MS);
+    await sendSignupLink(email, token);
+    return { ok: true, message: CHECK_INBOX };
+  }
+
+  // Taken. Nothing about that account changes; its owner gets a note (or a new link, if they never confirmed).
+  if (!existing.email_verified_at) await sendVerifyLink(existing);
+  else {
     await sendEmail(
       renderEmail({
         to: existing.email,
@@ -87,8 +84,23 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
 
 /** The button on the page a confirmation link opens. */
 export async function confirmEmail(_: FormState, formData: FormData): Promise<FormState> {
-  const userId = await consumeToken(String(formData.get("token") ?? ""), "verify");
-  if (!userId) return { error: "This link has expired or was already used. Sign in to get a new one." };
+  const token = String(formData.get("token") ?? "");
+  const signup = await takePendingSignup(token);
+  if (signup) {
+    const now = Date.now();
+    const { changes } = await run(
+      `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, email_verified_at, terms_accepted_at)
+       VALUES (?, ?, ?, 'client', ?, 1, ?, ?) ON CONFLICT (email) DO NOTHING`,
+      signup.email, signup.name, signup.password_hash, now, now, signup.terms_accepted_at,
+    );
+    await dropPendingSignups(signup.email);
+    if (!changes) return { error: "That email already has an account. Sign in, or use Forgot password." };
+    redirect("/login?confirmed=1");
+  }
+
+  // A link sent to an existing account that hasn't confirmed its address yet.
+  const userId = await consumeToken(token, "verify");
+  if (!userId) return { error: "This link has expired or was already used. Sign up again, or sign in to get a new one." };
   await run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?", Date.now(), userId);
   const me = await getUser();
   if (me?.id === userId) redirect(homeFor(me));

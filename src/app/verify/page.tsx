@@ -6,6 +6,7 @@ import { confirmEmail, resendVerification } from "@/app/actions/signup";
 import { AuthFrame } from "@/components/auth-frame";
 import { StatefulForm, Submit } from "@/components/forms";
 import { getUser, homeFor } from "@/lib/auth";
+import { pendingSignupIsLive } from "@/lib/pending-signup";
 import { tokenIsLive } from "@/lib/tokens";
 
 export const metadata: Metadata = { title: "Confirm your email" };
@@ -19,18 +20,18 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
   const token = Array.isArray(raw) ? raw[0] : raw;
 
   if (token) {
-    if (!(await tokenIsLive(token, "verify"))) {
+    if (!(await pendingSignupIsLive(token)) && !(await tokenIsLive(token, "verify"))) {
       return (
         <AuthFrame title="Link expired" intro="This link has expired or was already used.">
           <p className="mt-6 text-sm text-ink-2">
             If you&apos;ve confirmed already, just <Link href="/login" className="font-semibold underline underline-offset-2">sign in</Link>.
-            Otherwise sign in and send yourself a new link.
+            Otherwise sign up again for a new link.
           </p>
         </AuthFrame>
       );
     }
     return (
-      <AuthFrame title="Confirm your email" intro="One click and your account is ready.">
+      <AuthFrame title="Confirm your email" intro="One click and your account is ready. Then sign in with the password you chose.">
         <StatefulForm action={confirmEmail} hidden={{ token }} className="mt-8 grid gap-3" submit={<Submit className="btn btn-signal w-full py-3 text-base" pendingText="Confirming…">Confirm my email</Submit>} />
       </AuthFrame>
     );

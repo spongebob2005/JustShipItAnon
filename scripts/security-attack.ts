@@ -271,9 +271,17 @@ async function main() {
     const before = users();
     const noTerms = await act("signUp", NIA, { page: "/signup", withState: true });
     check(/terms/i.test(errorOf(noTerms)) && users() === before, "sign-up without accepting the terms is refused", errorOf(noTerms));
-    const ok = await act("signUp", { ...NIA, terms: "on" }, { page: "/signup", withState: true });
-    const nia = q("SELECT id, is_developer, email_verified_at, terms_accepted_at FROM users WHERE email = ?", NIA.email);
-    check(nia?.is_developer === 1 && nia.email_verified_at === null && Number(nia.terms_accepted_at) > 0, "sign-up makes an unconfirmed developer who accepted the terms");
+    // Someone signs up first with Nia's address and their own password; then Nia signs up for real.
+    const ok = await act("signUp", { name: "Squatter", email: NIA.email, password: "Squatter-pass-123", terms: "on" }, { page: "/signup", withState: true });
+    const squatterLink = lastLink(NIA.email, "verify");
+    check(users() === before, "sign-up creates no account until the email is confirmed");
+    check(!(await login(NIA.email, "Squatter-pass-123")).r.redirect, "…so nobody can sign in with an unconfirmed sign-up");
+    const mail = String(q("SELECT body_text AS t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", NIA.email)?.t ?? "");
+    check(!mail.includes("Squatter"), "the confirmation email doesn't repeat the name typed into the form");
+    await act("signUp", { ...NIA, terms: "on" }, { page: "/signup", withState: true });
+    const token = lastLink(NIA.email, "verify");
+    check(token.length >= 40 && token !== squatterLink, "each sign-up gets its own confirmation link");
+
     const devBefore = JSON.stringify(q("SELECT name, password_hash, is_developer FROM users WHERE email = ?", DEV.email));
     const dup = await act("signUp", { name: "Imposter", email: DEV.email.toUpperCase(), password: "Other-pass-12345", terms: "on" }, { page: "/signup", withState: true });
     check(
@@ -283,21 +291,29 @@ async function main() {
     );
     check(JSON.stringify(q("SELECT name, password_hash, is_developer FROM users WHERE email = ?", DEV.email)) === devBefore, "…and changes nothing on that account");
 
+    const wrong = await act("confirmEmail", { token: token.slice(0, -2) + "xx" }, { page: "/verify", withState: true });
+    check(Boolean(errorOf(wrong)) && users() === before, "a wrong link confirms nothing");
+    await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    const nia = q("SELECT id, name, is_developer, email_verified_at, terms_accepted_at FROM users WHERE email = ?", NIA.email);
+    check(
+      nia?.name === NIA.name && nia.is_developer === 1 && Number(nia.email_verified_at) > 0 && Number(nia.terms_accepted_at) > 0,
+      "the link creates a confirmed developer account that accepted the terms",
+    );
     const s = await login(NIA.email, NIA.password);
+    check((await page("/studio", s.jar)).status === 200, "…which signs in with the password chosen in that sign-up and opens /studio");
+    check(!(await login(NIA.email, "Squatter-pass-123")).r.redirect, "the earlier sign-up's password doesn't work on it");
+    const late = await act("confirmEmail", { token: squatterLink }, { page: "/verify", withState: true });
+    check(Boolean(errorOf(late)) && !(await login(NIA.email, "Squatter-pass-123")).r.redirect, "…and its link can't take the account over afterwards", errorOf(late));
+    const again = await act("confirmEmail", { token }, { page: "/verify", withState: true });
+    check(/expired|used/i.test(errorOf(again)), "the link works once", errorOf(again));
+
+    // The guard still stands for any account without a confirmed address.
+    write("UPDATE users SET email_verified_at = NULL WHERE email = ?", NIA.email);
     for (const p of ["/studio", "/portal"]) {
       const r = await page(p, s.jar);
       check(r.status === 307 && /\/verify/.test(r.location ?? ""), `an unconfirmed account opening ${p} is sent to /verify`, `${r.status} ${r.location}`);
     }
-    const token = lastLink(NIA.email, "verify");
-    check(token.length >= 40, "a confirmation link is emailed");
-    check(!lastLink(NIA.email, "verify").includes("undefined"), "the link is complete");
-    const wrong = await act("confirmEmail", { token: token.slice(0, -2) + "xx" }, { page: "/verify", withState: true });
-    check(Boolean(errorOf(wrong)) && q("SELECT email_verified_at AS v FROM users WHERE id = ?", Number(nia?.id))?.v === null, "a wrong link confirms nothing");
-    await act("confirmEmail", { token }, { page: "/verify", withState: true });
-    check(Number(q("SELECT email_verified_at AS v FROM users WHERE id = ?", Number(nia?.id))?.v) > 0, "the link confirms the address");
-    check((await page("/studio", s.jar)).status === 200, "…and then /studio opens");
-    const again = await act("confirmEmail", { token }, { page: "/verify", withState: true });
-    check(/expired|used/i.test(errorOf(again)), "the link works once", errorOf(again));
+    write("UPDATE users SET email_verified_at = ? WHERE email = ?", Date.now(), NIA.email);
 
     const ip = "10.77.77.77";
     await Promise.all(

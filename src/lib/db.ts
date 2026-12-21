@@ -200,6 +200,18 @@ CREATE TABLE IF NOT EXISTS email_tokens (
   used_at INTEGER
 );
 
+-- A developer sign-up waiting for its email to be confirmed. The account is only created then, with
+-- this sign-up's details, so nobody can claim an address they can't read. Each sign-up has its own link.
+CREATE TABLE IF NOT EXISTS pending_signups (
+  token_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL COLLATE NOCASE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  terms_accepted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pending_signups_email ON pending_signups(email);
+
 -- A sign-in that passed the password step and now waits for an authenticator-app code.
 CREATE TABLE IF NOT EXISTS login_challenges (
   token_hash TEXT PRIMARY KEY,
