@@ -35,8 +35,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5",
-    "vercel": "^68.6.0"
+    "typescript": "^5"
   },
   "engines": {
     "node": ">=22.13.0"
