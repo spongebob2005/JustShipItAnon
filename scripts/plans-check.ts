@@ -49,9 +49,10 @@ const fakeDodo = http
     return sub ? send(200, sub) : send(404, { code: "NOT_FOUND", message: "no such subscription" });
   })
   .listen(PORT + 1);
+const sign = (userId: number) => crypto.createHmac("sha256", WEBHOOK_KEY).update(`pro-account:${userId}`).digest("hex");
 const makeSub = (id: string, userId: number, over: Partial<Sub> = {}) => {
   subs.set(id, {
-    subscription_id: id, product_id: PRO, status: "active", metadata: { user_id: String(userId) }, cancel_at_next_billing_date: false,
+    subscription_id: id, product_id: PRO, status: "active", metadata: { user_id: String(userId), user_sig: sign(userId) }, cancel_at_next_billing_date: false,
     next_billing_date: new Date(Date.now() + 30 * DAY).toISOString(), created_at: new Date().toISOString(),
     customer: { customer_id: `cus_${userId}`, email: "x@plans.test", name: "X" }, ...over,
   });
@@ -183,6 +184,9 @@ async function main() {
   makeSub("sub_cheap", other.id, { product_id: "pdt_something_else" });
   await webhook("subscription.active", "sub_cheap", "active");
   check(!(await isPro(other)), "a subscription to another product doesn't give Pro");
+  makeSub("sub_link", other.id, { metadata: { user_id: String(other.id), user_sig: sign(free.id) } });
+  await webhook("subscription.active", "sub_link", "active");
+  check(n("SELECT COUNT(*) n FROM subscriptions WHERE user_id = ?", other.id) === 0, "a payment link naming an account we didn't sign for is ignored");
   makeSub("sub_wait", other.id, { status: "pending" });
   await webhook("subscription.active", "sub_wait", "active");
   check(!(await isPro(other)), "an event claiming 'active' isn't believed when Dodo says 'pending'");
@@ -215,7 +219,7 @@ async function main() {
   await act("deleteTemplate", { id: Number(tpl?.id) }, other.cookie);
   check(n("SELECT COUNT(*) n FROM project_templates") === 1, "or delete it");
 
-  await act("createInvoice", { project_id: parked, title: '=HYPERLINK("https://evil.test")', amount: "500", send: "on" }, free.cookie);
+  await act("createInvoice", { project_id: parked, title: '=HYPERLINK("https://evil.test");=1+1', amount: "500", send: "on" }, free.cookie);
   const inv = Number(one("SELECT id FROM invoices WHERE project_id = ?", parked)?.id);
   db.prepare("UPDATE users SET payment_link = 'https://pay.test/x' WHERE id = ?").run(free.id);
   await act("updateProSettings", { use_accent: "on", accent_color: "#ffff00", reminders: "on" }, free.cookie, true);
@@ -224,7 +228,7 @@ async function main() {
   check(branded.includes("color:#000000"), "with dark text on a light colour");
   check(/Pick a colour/.test((await act("updateProSettings", { use_accent: "on", accent_color: "red;background:url(//evil.test)" }, free.cookie, true)).error), "anything but a colour is refused");
   const csv = await page("/studio/invoices/export", free.cookie);
-  check(csv.type.startsWith("text/csv") && csv.text.includes("500.00") && csv.text.includes(`"'=HYPERLINK(""https`), "the CSV downloads, and a formula in a title stays text", csv.text);
+  check(csv.type.startsWith("text/csv") && csv.text.includes("500.00") && csv.text.includes(`"'=HYPERLINK(""https`) && csv.text.includes(`;'=1+1"`), "the CSV downloads, and a formula in a title stays text", csv.text);
 
   section("Reminders");
   Object.assign(process.env, ENV);
@@ -262,6 +266,18 @@ async function main() {
   check((await page(`/invoices/${inv}`, client.cookie)).text.includes("Sent via"), "invoices show our name again");
   await sendInvoiceReminders(Date.now() + 5 * DAY);
   check(reminders() === 2, "reminders stop");
+
+  makeSub("sub_free", free.id);
+  await webhook("subscription.active", "sub_free", "active");
+  const again = await isPro(free);
+  makeSub("sub_free", free.id, { product_id: "pdt_something_else" });
+  await webhook("subscription.plan_changed", "sub_free", "active");
+  check(again && !(await isPro(free)), "moving a subscription to another product ends Pro");
+  makeSub("sub_free", free.id);
+  await webhook("subscription.active", "sub_free", "active");
+  subs.delete("sub_free");
+  await webhook("subscription.updated", "sub_free", "active");
+  check(!(await isPro(free)), "and so does one Dodo no longer has");
 
   section("The public pages");
   const home = (await page("/")).text;

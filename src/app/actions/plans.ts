@@ -5,13 +5,13 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { parseAccent } from "@/lib/accent";
 import { requireUser } from "@/lib/auth";
-import { appUrl, plansEnabled } from "@/lib/config";
+import { appUrl, plansEnabled, proProducts } from "@/lib/config";
 import { get, run } from "@/lib/db";
 import { dodo } from "@/lib/payments";
 import { hasPro, planOf } from "@/lib/plans";
 import { milestonesOf, ownedProject } from "@/lib/queries";
 import { consume, type Limit, waitMessage } from "@/lib/rate-limit";
-import { subscriptionOf } from "@/lib/subscriptions";
+import { accountMetadata, subscriptionOf } from "@/lib/subscriptions";
 import type { FormState } from "@/lib/types";
 
 const CHECKOUTS_PER_USER: Limit = { limit: 10, windowMs: 60 * 60_000 };
@@ -31,10 +31,10 @@ export async function startProCheckout(): Promise<FormState> {
   let url: string | null | undefined;
   try {
     const session = await dodo().checkoutSessions.create({
-      product_cart: [{ product_id: process.env.DODO_PRO_PRODUCT_ID!, quantity: 1 }],
+      product_cart: [{ product_id: proProducts()[0], quantity: 1 }],
       customer: last ? { customer_id: last.customer_id } : { email: user.email, name: user.name },
       // Which account gets Pro. Read back from Dodo (syncSubscription), never from the browser.
-      metadata: { user_id: String(user.id) },
+      metadata: accountMetadata(user.id),
       return_url: `${back}?plan=done`,
       cancel_url: `${back}#plan`,
     });

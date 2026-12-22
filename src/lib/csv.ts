@@ -1,10 +1,11 @@
 /**
- * One spreadsheet cell. Text starting with = + - @ (or a tab or line break) would run as a formula in
- * Excel and Sheets, and clients choose their own names, so those get a leading apostrophe.
+ * One spreadsheet cell. Text starting with = + - @ would run as a formula in Excel and Sheets, and
+ * clients choose their own names, so those get an apostrophe in front. So does the same thing after a
+ * separator inside the text: Excel splits on ";" in many countries, whatever the quotes say.
  */
 const cell = (v: string) => {
-  const safe = /^[\s]*[=+\-@]|^[\t\r\n]/.test(v) ? `'${v}` : v;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  const safe = v.replace(/[\t\r\n]+/g, " ").replace(/(^|[;,|"])(\s*)(?=[=+\-@])/g, "$1$2'");
+  return `"${safe.replace(/"/g, '""')}"`;
 };
 
 /** Rows as CSV, with the byte-order mark Excel needs to read accents properly. */
