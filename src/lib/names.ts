@@ -50,12 +50,22 @@ type Seen = { c: string; soft: boolean };
 const isLetter = (ch: string) => /\p{L}/u.test(ch);
 const SHAPE_CHARS = Object.values(SHAPES).join("");
 
+/** Letters in boxes and circles, and flag letters (🅹, 🆄, 🇸…), which NFKD leaves alone. */
+function enclosedLetter(ch: string): string | undefined {
+  const cp = ch.codePointAt(0)!;
+  for (const start of [0x1f150, 0x1f170, 0x1f1e6]) if (cp >= start && cp < start + 26) return String.fromCharCode(97 + cp - start);
+  return undefined;
+}
+
 /** One character as a reader sees it: plain ASCII lowercased, anything else through the lookalike lists. */
 function fold(ch: string): Seen[] {
   if (/^[\x00-\x7f]$/.test(ch)) return [{ c: ch.toLowerCase(), soft: false }];
   const lower = ch.toLowerCase();
-  const seen = CONFUSABLE.get(ch) ?? CONFUSABLE.get(lower) ?? LOOKALIKES[lower];
-  if (seen === undefined) return [{ c: lower, soft: false }];
+  const seen = CONFUSABLE.get(ch) ?? CONFUSABLE.get(lower) ?? LOOKALIKES[lower] ?? enclosedLetter(ch);
+  if (seen === undefined) {
+    // Any other symbol (emoji, "§", "†"…) might be drawn as a letter somewhere: it can stand for one, or be a gap.
+    return [isLetter(ch) || /\p{N}/u.test(ch) ? { c: lower, soft: false } : { c: ANY, soft: true }];
+  }
   // Strokes ("ǀ", "‖"…) pass for i or l, or for a separator like "|".
   if (/^[l1|!]+$/.test(seen)) return Array.from(seen, () => ({ c: STROKE, soft: true }));
   if (/^[a-z]+$/.test(seen)) return Array.from(seen, (c) => ({ c, soft: !isLetter(ch) }));
