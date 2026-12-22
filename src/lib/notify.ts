@@ -7,8 +7,8 @@
 import { appUrl } from "./config";
 import { get } from "./db";
 import { queueEmails, renderEmail, sendEmail, type EmailMessage } from "./email";
-import { day, invoiceCode, leadCode, money, projectCode } from "./format";
-import type { Invoice, Lead } from "./types";
+import { day, invoiceCode, money, projectCode } from "./format";
+import type { Invoice } from "./types";
 
 type ProjectInfo = {
   id: number;
@@ -205,37 +205,6 @@ export async function notifyDuplicatePayment(invoiceId: number, paymentId: strin
       }),
     ),
   );
-}
-
-/* ---------------- leads ---------------- */
-
-export async function notifyNewLead(leadId: number) {
-  const lead = await get<Lead>("SELECT * FROM leads WHERE id = ?", leadId);
-  if (!lead) return;
-  const facts = [lead.project_type, lead.budget, lead.timeline].filter(Boolean).join(" · ");
-  queueEmails([
-    ...operatorRecipients().map((to) =>
-      renderEmail({
-        to,
-        subject: `New brief ${leadCode(lead.id)} from ${lead.name}${lead.company ? ` (${lead.company})` : ""}`,
-        heading: `New brief from ${lead.name}`,
-        paragraphs: [`${lead.email}${facts ? ` · ${facts}` : ""}`],
-        quote: lead.details,
-      }),
-    ),
-    // Goes to an unverified address typed into a public form, so it contains none of the
-    // visitor's text (not even their name). The form can't be used to send someone else spam.
-    renderEmail({
-      to: lead.email,
-      subject: `We got your brief (${leadCode(lead.id)})`,
-      heading: "Your brief is in",
-      paragraphs: [
-        "Hi there,",
-        `Thanks for sending us your project. Your reference is ${leadCode(lead.id)}.`,
-        "We'll reply within one business day with questions or a time to talk.",
-      ],
-    }),
-  ]);
 }
 
 /* ---------------- setup ---------------- */

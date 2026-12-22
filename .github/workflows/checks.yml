@@ -43,8 +43,5 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      - name: Pitch page copy
-        run: npm run pitch:check -- --offline
-
       - name: Build and attack checks
         run: npm run security:attack

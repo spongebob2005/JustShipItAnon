@@ -6,10 +6,10 @@ import { site } from "@/content/site";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
 const nav = [
-  { href: "/#services", label: "Services" },
-  { href: "/#process", label: "Process" },
-  { href: "/#portal", label: "Portal" },
-  { href: "/#pricing", label: "Pricing" },
+  { href: "/#features", label: "Features" },
+  { href: "/#how", label: "How it works" },
+  { href: "/#portal", label: "Client portal" },
+  { href: "/#money", label: "Getting paid" },
   { href: "/#faq", label: "FAQ" },
 ];
 
@@ -33,11 +33,11 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
               <ThemeToggle initial={theme} />
             </div>
             <Link href="/login" className="btn btn-sm btn-ghost !hidden sm:!inline-flex">
-              Client login
+              Sign in
             </Link>
-            <Link href="/start" className="btn btn-sm btn-signal">
-              <span className="sm:hidden">Start →</span>
-              <span className="hidden sm:inline">Start a project →</span>
+            <Link href="/signup" className="btn btn-sm btn-signal">
+              <span className="sm:hidden">Sign up →</span>
+              <span className="hidden sm:inline">Create an account →</span>
             </Link>
           </div>
         </div>
@@ -53,7 +53,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             <p className="mt-4 max-w-sm text-sm text-paper/70">{site.pitch}</p>
           </div>
           <div className="grid content-start gap-2 text-sm">
-            <p className="label !text-paper/50">Studio</p>
+            <p className="label !text-paper/50">Product</p>
             {nav.map((n) => (
               <Link key={n.href} href={n.href} className="hover:text-signal">
                 {n.label}
@@ -61,9 +61,9 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             ))}
           </div>
           <div className="grid content-start gap-2 text-sm">
-            <p className="label !text-paper/50">Clients</p>
-            <Link href="/start" className="hover:text-signal">Start a project</Link>
-            <Link href="/login" className="hover:text-signal">Client portal</Link>
+            <p className="label !text-paper/50">Account</p>
+            <Link href="/signup" className="hover:text-signal">Create a developer account</Link>
+            <Link href="/login" className="hover:text-signal">Sign in</Link>
             <a href={`mailto:${site.email}`} className="break-all hover:text-signal">{site.email}</a>
             <Link href="/privacy" className="hover:text-signal">Privacy notice</Link>
             <Link href="/terms" className="hover:text-signal">Terms</Link>

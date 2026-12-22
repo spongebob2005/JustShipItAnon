@@ -6,10 +6,10 @@ export default function Home() {
     <>
       <Hero />
       <Ticker />
-      <Services />
-      <Process />
+      <Features />
+      <Steps />
       <PortalPreview />
-      <Pricing />
+      <Money />
       <Faq />
       <Cta />
     </>
@@ -23,18 +23,21 @@ function Hero() {
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 grid-cols-1 lg:grid-cols-[1.25fr_1fr] lg:py-28">
         <div>
           <p className="label rise mb-6 inline-flex items-center gap-2 border-2 border-ink bg-card px-2 py-1 !text-ink">
-            <span className="pulse-dot size-2 bg-signal" /> {site.availability}
+            <span className="pulse-dot size-2 bg-signal" /> {site.badge}
           </p>
-          <h1 className="display text-[clamp(2.6rem,5.6vw,4.75rem)]">
+          <h1 className="display text-[clamp(2.15rem,9.6vw,4.75rem)] lg:text-[clamp(2.6rem,5.6vw,4.75rem)]">
             <span className="rise block" style={{ animationDelay: "60ms" }}>{a}.</span>
             <span className="rise block" style={{ animationDelay: "140ms" }}>{b}.</span>
             <span className="rise block text-signal" style={{ animationDelay: "220ms" }}>{c}.</span>
           </h1>
           <p className="rise mt-8 max-w-xl text-lg text-ink-2" style={{ animationDelay: "320ms" }}>{site.pitch}</p>
           <div className="rise mt-10 flex flex-wrap gap-4" style={{ animationDelay: "400ms" }}>
-            <Link href="/start" className="btn btn-signal px-6 py-3 text-base">Send us your brief →</Link>
-            <Link href="/#process" className="btn px-6 py-3 text-base">How it works</Link>
+            <Link href="/signup" className="btn btn-signal px-6 py-3 text-base">Create a developer account →</Link>
+            <Link href="/#how" className="btn px-6 py-3 text-base">How it works</Link>
           </div>
+          <p className="rise mt-6 max-w-xl text-sm text-muted" style={{ animationDelay: "460ms" }}>
+            {site.clientsNote} <Link href="/login" className="font-semibold text-ink underline underline-offset-2 hover:text-signal">Sign in</Link>
+          </p>
         </div>
         <ShippingLabel />
       </div>
@@ -44,7 +47,7 @@ function Hero() {
 
 /** A freight-tag style card showing what a project tracking page looks like. */
 function ShippingLabel() {
-  const steps = ["Brief", "Quote", "Build", "Review", "Ship"];
+  const steps = site.steps.map((s) => s.step);
   const current = 2;
   const bars = [3, 1, 2, 1, 3, 2, 1, 1, 3, 1, 2, 3, 1, 2, 1, 3, 1, 1, 2, 3, 1, 2, 1, 3, 2, 1, 3, 1, 2, 1];
   return (
@@ -61,7 +64,7 @@ function ShippingLabel() {
         <div className="grid grid-cols-2 border-b-2 border-ink">
           <div className="border-r-2 border-ink p-4">
             <p className="label">From</p>
-            <p className="mt-1 font-semibold">Anon studio</p>
+            <p className="mt-1 font-semibold">You</p>
           </div>
           <div className="p-4">
             <p className="label">To</p>
@@ -85,8 +88,8 @@ function ShippingLabel() {
         </ol>
         <div className="flex items-end justify-between gap-4 p-4">
           <div>
-            <p className="label">ETA</p>
-            <p className="font-mono text-sm font-semibold">4 weeks · fixed scope</p>
+            <p className="label">Next</p>
+            <p className="font-mono text-sm font-semibold">v2 · waiting for review</p>
           </div>
           <div className="flex h-10 items-end gap-[2px]" aria-hidden>
             {bars.map((w, i) => (
@@ -126,14 +129,14 @@ function SectionHead({ id, kicker, title, children }: { id: string; kicker: stri
   );
 }
 
-function Services() {
+function Features() {
   return (
     <section className="mx-auto max-w-7xl px-5 py-24">
-      <SectionHead id="services" kicker="// What we ship" title="Pick a crate.">
-        Every engagement runs through the same portal and the same review loop, whatever the size.
+      <SectionHead id="features" kicker="// What you get" title="One place per project.">
+        Everything a client project needs between &ldquo;here&apos;s the link&rdquo; and &ldquo;paid&rdquo;, without four tools and an email chain.
       </SectionHead>
       <div className="grid border-l-2 border-t-2 border-ink grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-        {site.services.map((s) => (
+        {site.features.map((s) => (
           <article key={s.code} className="group border-b-2 border-r-2 border-ink bg-card p-6 transition-colors hover:bg-ink hover:text-paper">
             <p className="label group-hover:!text-signal">{s.code}</p>
             <h3 className="mt-6 text-xl font-bold">{s.title}</h3>
@@ -145,18 +148,18 @@ function Services() {
   );
 }
 
-function Process() {
+function Steps() {
   return (
     <section className="border-y-2 border-ink bg-paper-2">
       <div className="mx-auto max-w-7xl px-5 py-24">
-        <SectionHead id="process" kicker="// The route" title="Five stops. No detours.">
-          The same five stages appear on your tracking page, so you always know where your project is.
+        <SectionHead id="how" kicker="// How it works" title="Five stops. No detours.">
+          Your client follows the same route on their project page, so they always know what&apos;s next and what&apos;s waiting on them.
         </SectionHead>
         <ol className="relative grid gap-6 grid-cols-1 md:grid-cols-5">
           <div className="absolute left-0 right-0 top-5 hidden h-0.5 bg-ink md:block" aria-hidden />
-          {site.process.map((p, i) => (
+          {site.steps.map((p, i) => (
             <li key={p.step} className="relative">
-              <span className={`relative grid size-10 place-items-center border-2 border-ink font-mono text-sm font-bold ${i === site.process.length - 1 ? "bg-signal text-white" : "bg-card"}`}>
+              <span className={`relative grid size-10 place-items-center border-2 border-ink font-mono text-sm font-bold ${i === site.steps.length - 1 ? "bg-signal text-white" : "bg-card"}`}>
                 {String(i + 1).padStart(2, "0")}
               </span>
               <h3 className="display mt-5 text-xl">{p.step}</h3>
@@ -164,16 +167,38 @@ function Process() {
             </li>
           ))}
         </ol>
+        <div className="mt-16 grid gap-10 grid-cols-1 lg:grid-cols-2">
+          <Shot src="/home/tracking.png" width={984} height={654} caption="Your client's project page: the milestone route, and what needs them now.">
+            A project tracking page: milestones drawn as a route, and a Needs you box with a deliverable to review and an invoice to pay
+          </Shot>
+          <Shot src="/home/review.png" width={790} height={450} caption="Every version kept side by side, with Approve and Request changes.">
+            Two versions of a staging build side by side: v2 waiting for review with Approve and Request changes buttons, v1 with the client&apos;s change request
+          </Shot>
+        </div>
       </div>
     </section>
+  );
+}
+
+/** A real screenshot of the portal, framed in the brand's offset-shadow card. `children` is the alt text. */
+function Shot({ src, width, height, caption, children }: { src: string; width: number; height: number; caption: string; children: string }) {
+  return (
+    <figure>
+      <div className="relative mr-3 sm:mr-0">
+        <div className="absolute inset-0 translate-x-3 translate-y-3 bg-ink" aria-hidden />
+        {/* eslint-disable-next-line @next/next/no-img-element -- a static screenshot: no image optimiser needed */}
+        <img src={src} width={width} height={height} alt={children} loading="lazy" decoding="async" className="relative h-auto w-full border-2 border-ink" />
+      </div>
+      <figcaption className="mt-6 text-sm text-ink-2">{caption}</figcaption>
+    </figure>
   );
 }
 
 function PortalPreview() {
   return (
     <section className="mx-auto max-w-7xl px-5 py-24">
-      <SectionHead id="portal" kicker="// Client portal" title="Every project gets a tracking page.">
-        Your client logs in and sees exactly what shipped, what is waiting on them, and what they owe. No status emails.
+      <SectionHead id="portal" kicker="// Client portal" title="Your client always knows where it stands.">
+        They sign in and see exactly what you shipped, what is waiting on them, and what they owe. No status emails.
       </SectionHead>
       {/* mr-3 on phones leaves room for the 12px offset shadow, which would otherwise pass the screen edge. */}
       <div className="relative mr-3 sm:mr-0">
@@ -224,33 +249,23 @@ function PortalPreview() {
   );
 }
 
-function Pricing() {
+function Money() {
   return (
     <section className="band border-y-2 border-ink bg-ink text-paper">
       <div className="mx-auto max-w-7xl px-5 py-24">
-        <div id="pricing" className="mb-12 scroll-mt-24">
-          <p className="label mb-3 !text-paper/50">{"// "}Rates</p>
-          <h2 className="display text-4xl sm:text-5xl">Flat rates. Fixed scope.</h2>
+        <div id="money" className="mb-12 scroll-mt-24">
+          <p className="label mb-3 !text-paper/50">{"// "}Getting paid</p>
+          <h2 className="display text-4xl sm:text-5xl">{site.money.title}</h2>
         </div>
         <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
-          {site.plans.map((p) => (
-            <article key={p.name} className={`flex flex-col border-2 p-6 ${p.featured ? "border-signal bg-signal text-white" : "border-paper/30"}`}>
-              <div className="flex items-center justify-between">
-                <h3 className="display text-2xl">{p.name}</h3>
-                {p.featured && <span className="bg-ink px-2 py-0.5 font-mono text-[10px] font-bold text-paper">MOST BOOKED</span>}
-              </div>
-              <p className="mt-6 text-4xl font-extrabold">{p.price}</p>
-              <p className={`label mt-1 ${p.featured ? "!text-white/80" : "!text-paper/50"}`}>{p.unit}</p>
-              <p className={`mt-4 text-sm ${p.featured ? "text-white/90" : "text-paper/70"}`}>{p.blurb}</p>
-              <ul className="mt-6 space-y-2 text-sm">
-                {p.features.map((f) => (
-                  <li key={f} className="flex gap-2"><span>→</span>{f}</li>
-                ))}
-              </ul>
-              <Link href="/start" className={`btn mt-8 ${p.featured ? "btn-ink !border-ink" : "btn-signal"}`}>Get a quote</Link>
+          {site.money.points.map((p, i) => (
+            <article key={p.title} className={`flex flex-col border-2 p-6 ${i === 1 ? "border-signal bg-signal text-white" : "border-paper/30"}`}>
+              <h3 className="display text-2xl">{p.title}</h3>
+              <p className={`mt-4 text-sm ${i === 1 ? "text-white/90" : "text-paper/70"}`}>{p.body}</p>
             </article>
           ))}
         </div>
+        <Link href="/signup" className="btn btn-signal mt-10">Create a developer account →</Link>
       </div>
     </section>
   );
@@ -260,8 +275,8 @@ function Faq() {
   return (
     <section className="mx-auto max-w-4xl px-5 py-24">
       <div id="faq" className="mb-10 scroll-mt-24">
-        <p className="label mb-3">{"// "}Customs declarations</p>
-        <h2 className="display text-4xl sm:text-5xl">Questions.</h2>
+        <p className="label mb-3">{"// "}Questions</p>
+        <h2 className="display text-4xl sm:text-5xl">Before you sign up.</h2>
       </div>
       <div className="border-t-2 border-ink">
         {site.faq.map((f) => (
@@ -282,10 +297,13 @@ function Cta() {
   return (
     <section className="paper-grid border-t-2 border-ink">
       <div className="mx-auto flex max-w-7xl flex-col items-start gap-8 px-5 py-24 md:flex-row md:items-center md:justify-between">
-        <h2 className="display max-w-3xl text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
-          Got a project sitting in a drawer? <span className="text-signal">Ship it.</span>
-        </h2>
-        <Link href="/start" className="btn btn-signal px-8 py-4 text-lg">Start a project →</Link>
+        <div>
+          <h2 className="display max-w-3xl text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
+            Your next client project, <span className="text-signal">in one place.</span>
+          </h2>
+          <p className="mt-6 max-w-xl text-sm text-muted">{site.clientsNote}</p>
+        </div>
+        <Link href="/signup" className="btn btn-signal shrink-0 px-8 py-4 text-lg">Create a developer account →</Link>
       </div>
     </section>
   );

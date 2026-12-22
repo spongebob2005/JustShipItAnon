@@ -112,22 +112,6 @@ export type Activity = {
   actor_name: string | null;
 };
 
-export const LEAD_STATUSES = ["new", "contacted", "won", "lost"] as const;
-export type LeadStatus = (typeof LEAD_STATUSES)[number];
-export type Lead = {
-  id: number;
-  name: string;
-  email: string;
-  company: string | null;
-  project_type: string | null;
-  budget: string | null;
-  timeline: string | null;
-  details: string;
-  status: LeadStatus;
-  converted_user_id: number | null;
-  created_at: number;
-};
-
 /** `fields` echoes submitted values back so React's post-action form reset doesn't wipe what the user typed. */
 export type FormState =
   | {

@@ -10,7 +10,6 @@
     "security:check": "tsx scripts/security-check.ts",
     "security:attack": "next build && tsx scripts/security-attack.ts",
     "stress": "next build && tsx scripts/stress-test.ts",
-    "pitch:check": "tsx scripts/pitch-check.ts",
     "upgrade:check": "tsx scripts/upgrade-check.ts"
   },
   "dependencies": {

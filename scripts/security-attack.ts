@@ -627,13 +627,20 @@ async function main() {
   }
 
   /* ---------- public form ---------- */
-  section("Public brief form");
+  section("Public sign-up form");
   {
-    const before = Number(q("SELECT COUNT(*) AS n FROM leads").n);
-    const details = "We need a website for our bakery with online ordering please.";
-    await Promise.all(Array.from({ length: 20 }, () => act("submitBrief", { name: "Spam", email: "victim@attack.test", details }, { page: "/start", withState: true })));
-    const made = Number(q("SELECT COUNT(*) AS n FROM leads").n) - before;
-    check(made <= 2, "20 simultaneous briefs for one email make at most 2 (so at most 2 emails to that inbox)", `${made} made`);
+    // Sign-up emails the address typed into it, so this is what caps mail to someone else's inbox.
+    const victim = "victim@attack.test";
+    const sent = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ?", victim).n);
+    const before = sent();
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        act("signUp", { name: `Spam ${i}`, email: victim, password: "Spam-pass-12345", terms: "on" }, { page: "/signup", withState: true }),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 1500)); // emails go out after the response
+    const made = sent() - before;
+    check(made <= 3, "20 simultaneous sign-ups with one address send it at most 3 emails", `${made} sent`);
   }
 
   /* ---------- project numbers ---------- */
