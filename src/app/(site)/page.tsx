@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { site } from "@/content/site";
+import { plansEnabled } from "@/lib/config";
+import { PRO_PRICE } from "@/lib/plans";
 
 export default function Home() {
   return (
@@ -10,6 +12,7 @@ export default function Home() {
       <Steps />
       <PortalPreview />
       <Money />
+      {plansEnabled() && <Plans />}
       <Faq />
       <Cta />
     </>
@@ -23,7 +26,7 @@ function Hero() {
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-20 grid-cols-1 lg:grid-cols-[1.25fr_1fr] lg:py-28">
         <div>
           <p className="label rise mb-6 inline-flex items-center gap-2 border-2 border-ink bg-card px-2 py-1 !text-ink">
-            <span className="pulse-dot size-2 bg-signal" /> {site.badge}
+            <span className="pulse-dot size-2 bg-signal" /> {plansEnabled() ? site.withPlans.badge : site.badge}
           </p>
           <h1 className="display text-[clamp(2.15rem,9.6vw,4.75rem)] lg:text-[clamp(2.6rem,5.6vw,4.75rem)]">
             <span className="rise block" style={{ animationDelay: "60ms" }}>{a}.</span>
@@ -103,7 +106,8 @@ function ShippingLabel() {
 }
 
 function Ticker() {
-  const items = [...site.ticker, ...site.ticker];
+  const ticker = plansEnabled() ? [site.withPlans.ticker, ...site.ticker.slice(1)] : site.ticker;
+  const items = [...ticker, ...ticker];
   return (
     <div className="band overflow-hidden border-b-2 border-ink bg-ink py-3 text-paper">
       <div className="marquee">
@@ -258,7 +262,7 @@ function Money() {
           <h2 className="display text-4xl sm:text-5xl">{site.money.title}</h2>
         </div>
         <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
-          {site.money.points.map((p, i) => (
+          {(plansEnabled() ? [...site.money.points.slice(0, 2), site.withPlans.moneyPoint] : site.money.points).map((p, i) => (
             <article key={p.title} className={`flex flex-col border-2 p-6 ${i === 1 ? "border-signal bg-signal text-white" : "border-paper/30"}`}>
               <h3 className="display text-2xl">{p.title}</h3>
               <p className={`mt-4 text-sm ${i === 1 ? "text-white/90" : "text-paper/70"}`}>{p.body}</p>
@@ -271,6 +275,34 @@ function Money() {
   );
 }
 
+function Plans() {
+  const plans = [
+    { ...site.plans.free, price: "$0", pro: false },
+    { ...site.plans.pro, price: PRO_PRICE, pro: true },
+  ];
+  return (
+    <section className="mx-auto max-w-7xl px-5 pt-24">
+      <div id="pricing" className="mb-10 scroll-mt-24">
+        <p className="label mb-3">{"// "}Pricing</p>
+        <h2 className="display text-4xl sm:text-5xl">{site.plans.title}</h2>
+      </div>
+      <div className="grid max-w-4xl gap-6 grid-cols-1 md:grid-cols-2">
+        {plans.map((p) => (
+          <article key={p.name} className={`flex flex-col border-2 border-ink bg-card p-6 ${p.pro ? "shadow-[6px_6px_0_var(--signal)]" : ""}`}>
+            <h3 className="text-lg font-bold">{p.name}</h3>
+            <p className="mt-2"><span className="display text-5xl">{p.price}</span> <span className="text-sm text-muted">a month</span></p>
+            <ul className="mb-6 mt-6 list-disc space-y-2 pl-5 text-sm text-ink-2">
+              {p.features.map((f) => <li key={f}>{f}</li>)}
+            </ul>
+            <Link href="/signup" className={`btn mt-auto ${p.pro ? "btn-signal" : ""}`}>{p.pro ? "Sign up, then upgrade" : "Start free"}</Link>
+          </article>
+        ))}
+      </div>
+      <p className="mt-6 max-w-2xl text-sm text-muted">{site.plans.note}</p>
+    </section>
+  );
+}
+
 function Faq() {
   return (
     <section className="mx-auto max-w-4xl px-5 py-24">
@@ -279,7 +311,7 @@ function Faq() {
         <h2 className="display text-4xl sm:text-5xl">Before you sign up.</h2>
       </div>
       <div className="border-t-2 border-ink">
-        {site.faq.map((f) => (
+        {site.faq.map((f, i) => (i === 0 && plansEnabled() ? { ...f, a: site.withPlans.cost } : f)).map((f) => (
           <details key={f.q} className="group border-b-2 border-ink">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-bold">
               {f.q}

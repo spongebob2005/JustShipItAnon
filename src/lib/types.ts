@@ -102,6 +102,8 @@ export type Invoice = {
   payment_id: string | null;
   /** "online" when paid through Dodo Payments, "manual" when the developer marked it paid. */
   paid_via: "online" | "manual" | null;
+  /** Days past the due date of the last reminder sent; -1 before any. */
+  reminder_stage: number;
 };
 
 export type Activity = {

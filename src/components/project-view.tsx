@@ -11,11 +11,14 @@ import {
   toggleMilestone,
   updateProject,
 } from "@/app/actions/projects";
+import { saveTemplate } from "@/app/actions/plans";
+import { atLimit, isActive, planOf } from "@/lib/plans";
 import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, paymentLocked, pct, projectCode, projectStatus } from "@/lib/format";
 import { activityOf, clientOptions, deliverablesOf, deliverableTitles, invoicesOf, messagesOf, milestonesOf } from "@/lib/queries";
 import { PROJECT_STATUSES, type Area, type Invoice, type Milestone, type ProjectRow, type User } from "@/lib/types";
-import { ConfirmButton, Submit } from "./forms";
+import { ConfirmButton, StatefulForm, Submit } from "./forms";
 import { MessageForm } from "./message-form";
+import { LimitNotice } from "./plan-notice";
 import { ReviewForm } from "./review-form";
 import { nowAndNext, ShipmentTrack } from "./shipment-track";
 import { Badge, Empty, Section } from "./ui";
@@ -521,8 +524,13 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
 /* ---------------------------------------------------------------- settings (studio only) */
 
 async function AdminSettings({ project: p, developerId }: { project: ProjectRow; developerId: number }) {
-  const clients = await clientOptions(developerId);
+  const [clients, plan] = await Promise.all([clientOptions(developerId), planOf(developerId)]);
+  // At the Free limit, a project that isn't active can't be reopened; an active one can still move about.
+  const full = !isActive(p.status) && atLimit(plan);
+  const statuses = full ? PROJECT_STATUSES.filter((s) => !isActive(s)) : PROJECT_STATUSES;
   return (
+    <>
+    {full && <LimitNotice />}
     <Section title="Project settings" className="max-w-2xl">
       <form key={p.updated_at} action={updateProject} className="grid gap-3">
         <input type="hidden" name="id" value={p.id} />
@@ -538,7 +546,7 @@ async function AdminSettings({ project: p, developerId }: { project: ProjectRow;
           <label className="field">
             <span className="label">Status</span>
             <select name="status" defaultValue={p.status} className="input text-sm">
-              {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{projectStatus[s].label}</option>)}
+              {statuses.map((s) => <option key={s} value={s}>{projectStatus[s].label}</option>)}
             </select>
           </label>
           <label className="field">
@@ -569,5 +577,17 @@ async function AdminSettings({ project: p, developerId }: { project: ProjectRow;
         </ConfirmButton>
       </form>
     </Section>
+    {plan.pro && (
+      <Section title="Save as template" className="mt-6 max-w-2xl">
+        <StatefulForm action={saveTemplate} hidden={{ project_id: p.id }} submit={<Submit className="btn btn-sm" pendingText="Saving…">Save template</Submit>}>
+          <p className="text-sm text-ink-2">Keeps this project&apos;s summary and milestones to start new projects from. Dates, budget and client aren&apos;t included.</p>
+          <label className="field">
+            <span className="label">Template name</span>
+            <input name="name" required maxLength={120} className="input text-sm" placeholder="e.g. Landing page" />
+          </label>
+        </StatefulForm>
+      </Section>
+    )}
+    </>
   );
 }

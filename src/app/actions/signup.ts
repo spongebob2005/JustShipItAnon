@@ -110,9 +110,9 @@ export async function confirmEmail(_: FormState, formData: FormData): Promise<Fo
   if (signup) {
     const now = Date.now();
     const { changes } = await run(
-      `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, email_verified_at, terms_accepted_at)
-       VALUES (?, ?, ?, 'client', ?, 1, ?, ?) ON CONFLICT (email) DO NOTHING`,
-      signup.email, signup.name, signup.password_hash, now, now, signup.terms_accepted_at,
+      `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, developer_since, email_verified_at, terms_accepted_at)
+       VALUES (?, ?, ?, 'client', ?, 1, ?, ?, ?) ON CONFLICT (email) DO NOTHING`,
+      signup.email, signup.name, signup.password_hash, now, now, now, signup.terms_accepted_at,
     );
     await dropPendingSignups(signup.email);
     if (!changes) return { error: "That email already has an account. Sign in, or use Forgot password." };
@@ -145,6 +145,6 @@ export async function becomeDeveloper(_: FormState, formData: FormData): Promise
   if (formData.get("terms") !== "on") return { error: "Tick the box to agree to the terms first." };
   // A developer's name goes on invoices and emails; one set before the name rule must pass it now.
   if (mentionsPlatform(user.name)) return { error: `${PLATFORM_NAME_ERROR} Change your name under Profile first.` };
-  await run("UPDATE users SET is_developer = 1, terms_accepted_at = ? WHERE id = ?", Date.now(), user.id);
+  await run("UPDATE users SET is_developer = 1, developer_since = ?, terms_accepted_at = ? WHERE id = ? AND is_developer = 0", Date.now(), Date.now(), user.id);
   redirect("/studio");
 }

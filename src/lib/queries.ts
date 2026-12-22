@@ -161,13 +161,15 @@ export type IssuerDetails = {
   issuer_email: string | null;
   issuer_address: string | null;
   issuer_tax_id: string | null;
+  /** Used only while the developer is on Pro. */
+  accent_color: string | null;
   payment_link: string | null;
   payment_note: string | null;
 };
 
 const INVOICE_ROW = `SELECT i.*, p.name AS project_name, p.client_id, p.developer_id, u.name AS client_name, u.company AS client_company, u.email AS client_email,
                               COALESCE(dv.business_name, dv.name) AS issuer_name, dv.contact_email AS issuer_email, dv.invoice_address AS issuer_address,
-                              dv.tax_id AS issuer_tax_id, dv.payment_link, dv.payment_note
+                              dv.tax_id AS issuer_tax_id, dv.accent_color, dv.payment_link, dv.payment_note
                        FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id`;
 
 /** A client's invoices from every developer they work with (sent and paid; drafts stay private). */
@@ -248,6 +250,15 @@ export async function invoicesPage(q: PageQuery, developerId: number): Promise<P
   );
   return toPage(rows, total, q);
 }
+
+/** Every invoice of a developer, drafts included, newest first (for the CSV download). */
+export const allInvoicesOf = (developerId: number) =>
+  all<InvoiceRow>(`${INVOICE_ROW} WHERE p.developer_id = ? ORDER BY i.created_at DESC, i.id DESC`, developerId);
+
+export type ProjectTemplate = { id: number; name: string; summary: string | null; milestones: string };
+
+export const templatesOf = (developerId: number) =>
+  all<ProjectTemplate>("SELECT id, name, summary, milestones FROM project_templates WHERE developer_id = ? ORDER BY name COLLATE NOCASE, id", developerId);
 
 /** Sum of a developer's invoice amounts per status. */
 export async function invoiceTotals(developerId: number): Promise<Record<InvoiceStatus, number>> {

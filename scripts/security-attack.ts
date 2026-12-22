@@ -820,6 +820,13 @@ async function main() {
     check(q("SELECT totp_secret AS s FROM users WHERE id = ?", devId).s === secret, "a code without the password can't turn it off", errorOf(offNoPw));
   }
 
+  // Every way to become a developer must record when, or the account would escape the Free plan's limit.
+  check(
+    Number(q("SELECT COUNT(*) AS n FROM users WHERE is_developer = 1 AND developer_since IS NULL AND email NOT IN (?, ?)", DEV.email, DEV2.email).n) === 0 &&
+      Number(q("SELECT COUNT(*) AS n FROM users WHERE developer_since IS NOT NULL").n) >= 3,
+    "sign-up, Google sign-up and turning on the developer side all record when",
+  );
+
   /* ---------- public form ---------- */
   section("Public sign-up form");
   {

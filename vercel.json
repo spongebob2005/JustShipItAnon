@@ -4,6 +4,9 @@
   "functions": {
     "src/app/api/schedules/brevo-keepalive/route.ts": {
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
+    "src/app/api/schedules/daily/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     }
   },
   "schedules": {
@@ -11,6 +14,11 @@
       "schedule": "0 9 * * 1",
       "timezone": "Asia/Kolkata",
       "function": "api/schedules/brevo-keepalive"
+    },
+    "daily": {
+      "schedule": "0 10 * * *",
+      "timezone": "Asia/Kolkata",
+      "function": "api/schedules/daily"
     }
   }
 }

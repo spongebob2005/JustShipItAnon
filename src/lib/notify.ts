@@ -207,7 +207,43 @@ export async function notifyDuplicatePayment(invoiceId: number, paymentId: strin
   );
 }
 
+/** A reminder for an unpaid invoice (lib/reminders.ts). Sent now, not after a response: a schedule has none. */
+export async function sendInvoiceReminder(invoiceId: number, daysLate: number) {
+  const inv = await invoiceInfo(invoiceId);
+  if (!inv) return;
+  const code = invoiceCode(inv.id, inv.created_at);
+  await sendEmail(
+    renderEmail({
+      to: inv.client_email,
+      subject: daysLate > 0 ? `Reminder: ${code} is ${daysLate} days overdue` : `Reminder: ${code} is due today`,
+      heading: daysLate > 0 ? `${inv.title} is overdue` : `${inv.title} is due today`,
+      paragraphs: [
+        `Hi ${firstName(inv.client_name)},`,
+        `A reminder that ${inv.developer_name}'s invoice for ${money(inv.amount_cents)} on ${inv.name} ${daysLate > 0 ? "was" : "is"} due ${day(inv.due_date)}.`,
+        `Already paid? Let ${inv.developer_name} know, so they can mark it paid.`,
+      ],
+      cta: { label: "View invoice", url: `${await appUrl()}/invoices/${inv.id}` },
+      ...fromDeveloper(inv),
+    }),
+  );
+}
+
 /* ---------------- setup ---------------- */
+
+/** One person is paying for Pro twice (two checkouts finished): someone has to cancel and refund one. */
+export async function notifyDoubleSubscription(userId: number, subscriptionId: string) {
+  for (const to of operatorRecipients()) {
+    await sendEmail(
+      renderEmail({
+        to,
+        subject: "Refund needed: two Pro subscriptions on one account",
+        heading: "Two Pro subscriptions on one account",
+        paragraphs: [`Account ${userId} now has a second active Pro subscription, ${subscriptionId}. Cancel and refund it in the Dodo Payments dashboard.`],
+      }),
+    );
+  }
+}
+
 
 /** Weekly while the Brevo API key is close to its expiry date (see the brevo-keepalive schedule). */
 export async function notifyBrevoKeyExpiring(daysLeft: number, expires: Date) {

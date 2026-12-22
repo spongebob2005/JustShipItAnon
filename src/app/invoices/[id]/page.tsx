@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
+import { parseAccent, readableOn } from "@/lib/accent";
 import { requireUser } from "@/lib/auth";
 import { day, invoiceCode, invoiceStatus, money, projectCode } from "@/lib/format";
+import { hasPro } from "@/lib/plans";
 import { invoiceFor } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Invoice" };
@@ -19,6 +21,8 @@ const hostOf = (link: string) => {
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const inv = await invoiceFor(user, Number((await params).id));
+  const pro = await hasPro(inv.developer_id);
+  const accent = pro ? parseAccent(inv.accent_color) : null;
   const isClient = inv.client_id === user.id;
   const back = isClient ? `/portal/projects/${inv.project_id}` : `/studio/projects/${inv.project_id}`;
   const st = invoiceStatus[inv.status];
@@ -39,7 +43,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <Link href="/account" className="underline">Account → Invoice details</Link>.
         </p>
       )}
-      <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-8 sm:p-12 print:border-0">
+      <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-8 sm:p-12 print:border-0" style={accent ? { borderTop: `10px solid ${accent}` } : undefined}>
         <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-ink pb-8">
           <div className="min-w-0">
             <p className="label">From</p>
@@ -98,6 +102,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     target="_blank"
                     rel="noopener noreferrer nofollow"
                     className="no-print btn btn-signal px-6 py-3 text-base"
+                    style={accent ? { background: accent, color: readableOn(accent) } : undefined}
                   >
                     Pay {money(inv.amount_cents)} →
                   </a>
@@ -124,12 +129,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               ? `Questions about this invoice? ${inv.issuer_email ? `Email ${inv.issuer_email}` : `Message ${inv.issuer_name} on your project page`} and quote ${code}.`
               : `Thank you. This invoice has been paid in full${inv.paid_via === "online" ? " online" : ""}.`}
           </p>
-          <p className="mt-4 text-xs">
-            Sent via{" "}
-            <Link href="/" className="font-semibold hover:!text-signal">
-              JustShipIt<span className="text-signal">/</span>Anon
-            </Link>
-          </p>
+          {!pro && (
+            <p className="mt-4 text-xs">
+              Sent via{" "}
+              <Link href="/" className="font-semibold hover:!text-signal">
+                JustShipIt<span className="text-signal">/</span>Anon
+              </Link>
+            </p>
+          )}
         </footer>
       </article>
     </div>

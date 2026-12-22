@@ -26,7 +26,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   return (
     <AuthFrame
       title="Create a developer account"
-      intro="Run your client projects here: milestones, deliverables, messages and invoices. Free while we're getting started."
+      intro="Run your client projects here: milestones, deliverables, messages and invoices. Free to start."
     >
       {error && <p role="alert" className="mt-6 border-2 border-bad bg-card px-3 py-2 text-sm text-bad">{error}</p>}
       {googleEnabled() && (

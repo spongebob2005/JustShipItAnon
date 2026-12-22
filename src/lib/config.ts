@@ -20,6 +20,16 @@ export const currency = () => (process.env.CURRENCY ?? "USD").toUpperCase();
 export const paymentsEnabled = () => Boolean(process.env.DODO_PAYMENTS_API_KEY && process.env.DODO_PAYMENTS_PRODUCT_ID);
 
 /**
+ * Paid plans (Pro) are on when Dodo can sell the Pro subscription and report back about it. With them
+ * off, everyone has everything that's free and nothing about plans shows. Test cards must never buy Pro
+ * on the real site, so production needs live mode; PLANS_ALLOW_TEST_MODE=1 is for staging only.
+ * (DODO_PAYMENTS_ALLOW_TEST_MODE doesn't count: it was set for the old invoice checkout.)
+ */
+export const plansEnabled = () =>
+  Boolean(process.env.DODO_PAYMENTS_API_KEY && process.env.DODO_PAYMENTS_WEBHOOK_KEY && process.env.DODO_PRO_PRODUCT_ID) &&
+  (process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" || process.env.NODE_ENV !== "production" || process.env.PLANS_ALLOW_TEST_MODE === "1");
+
+/**
  * A Gmail account the app sends from, with a Google app password (needs 2-Step Verification on that
  * account). For running without a domain of your own; Resend needs a verified domain. Google shows
  * app passwords in groups of four ("abcd efgh ijkl mnop"), so spaces are dropped.
