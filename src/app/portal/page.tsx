@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { nowAndNext, ShipmentTrack } from "@/components/shipment-track";
 import { Badge, Progress } from "@/components/ui";
-import { site } from "@/content/site";
 import { requireUser } from "@/lib/auth";
 import { ago, day, money, pct, projectCode, projectStatus } from "@/lib/format";
 import { invoicesFor, listProjects, milestonesByProject, recentActivity, reviewsWaiting } from "@/lib/queries";
@@ -10,13 +9,13 @@ import { invoicesFor, listProjects, milestonesByProject, recentActivity, reviews
 export const metadata: Metadata = { title: "Overview" };
 
 export default async function PortalHome() {
-  const user = await requireUser("client");
+  const user = await requireUser("portal");
   const [projects, milestones, reviews, invoices, activity] = await Promise.all([
-    listProjects(user),
+    listProjects(user, "portal"),
     milestonesByProject(user.id),
     reviewsWaiting(user.id),
     invoicesFor(user),
-    recentActivity(user, 10),
+    recentActivity(user, "portal", 10),
   ]);
   const dueInvoices = invoices.filter((i) => i.status === "sent");
   const active = projects.filter((p) => p.status !== "shipped");
@@ -78,8 +77,7 @@ export default async function PortalHome() {
             <div className="mt-3 border-2 border-dashed border-ink-2 p-8">
               <p className="font-semibold">No projects yet.</p>
               <p className="mt-1 max-w-prose text-ink-2">
-                When the studio starts your project, you&apos;ll see each milestone here as it&apos;s reached. Questions in the
-                meantime? Email <a className="underline underline-offset-2" href={`mailto:${site.email}`}>{site.email}</a>.
+                When your developer starts a project with you, you&apos;ll see each milestone here as it&apos;s reached.
               </p>
             </div>
           ) : (
@@ -92,7 +90,7 @@ export default async function PortalHome() {
                   <li key={p.id} className="card p-5 sm:p-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-mono text-xs font-semibold text-signal">{projectCode(p.id)}</p>
+                        <p className="font-mono text-xs font-semibold text-signal">{projectCode(p.id)} · with {p.developer_name}</p>
                         <h3 className="display mt-1 text-2xl">
                           <Link href={`/portal/projects/${p.id}`} className="hover:text-signal">{p.name}</Link>
                         </h3>
@@ -140,7 +138,7 @@ export default async function PortalHome() {
         <aside aria-labelledby="updates">
           <h2 id="updates" className="text-lg font-bold">Latest updates</h2>
           {activity.length === 0 ? (
-            <p className="mt-3 text-sm text-muted">Updates from the studio appear here.</p>
+            <p className="mt-3 text-sm text-muted">Updates from your developers appear here.</p>
           ) : (
             <ol className="mt-3 border-l-2 border-ink">
               {activity.map((a, i) => (

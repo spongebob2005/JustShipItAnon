@@ -45,10 +45,10 @@ export async function POST(request: Request) {
 async function revalidateInvoice(id: number) {
   const inv = await get<{ project_id: number }>("SELECT project_id FROM invoices WHERE id = ?", id);
   revalidatePath(`/invoices/${id}`);
-  revalidatePath("/admin/invoices");
+  revalidatePath("/studio/invoices");
   revalidatePath("/portal/invoices");
   if (inv) {
-    revalidatePath(`/admin/projects/${inv.project_id}`);
+    revalidatePath(`/studio/projects/${inv.project_id}`);
     revalidatePath(`/portal/projects/${inv.project_id}`);
   }
 }

@@ -5,8 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { get, run, tx } from "@/lib/db";
-import { canAccessProject, logActivity } from "@/lib/queries";
-import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type FormState, type Invoice, type Milestone } from "@/lib/types";
+import { canAccessProject, isClientOf, logActivity, ownedProject, ownedProjectOf } from "@/lib/queries";
+import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type FormState, type Invoice, type Milestone, type Project } from "@/lib/types";
 import { paymentLocked, projectStatus } from "@/lib/format";
 import { consume, type Limit } from "@/lib/rate-limit";
 import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid, notifyInvoiceSent, notifyMessage } from "@/lib/notify";
@@ -27,11 +27,17 @@ const httpUrl = z
   .refine((v) => v === "" || /^https?:\/\//i.test(v), "Links must start with http:// or https://");
 
 function refresh(projectId: number) {
-  revalidatePath(`/admin/projects/${projectId}`);
+  revalidatePath(`/studio/projects/${projectId}`);
   revalidatePath(`/portal/projects/${projectId}`);
-  revalidatePath("/admin");
+  revalidatePath("/studio");
   revalidatePath("/portal");
 }
+
+/*
+ * Every developer action below starts with requireUser("studio") and then ownedProject /
+ * ownedProjectOf, which answer "not found" unless the signed-in developer runs that project, whether
+ * the form names the project or one of its milestones, deliverables or invoices.
+ */
 
 /* ---------------- projects ---------------- */
 
@@ -45,9 +51,10 @@ const ProjectInput = z.object({
 });
 
 export async function createProject(formData: FormData) {
-  const admin = await requireUser("admin");
+  const dev = await requireUser("studio");
   const d = ProjectInput.parse(Object.fromEntries(formData));
-  if (!(await get("SELECT id FROM users WHERE id = ? AND role = 'client'", d.client_id))) throw new Error("Pick a client.");
+  // Only for one of this developer's own clients (people who accepted their invite).
+  if (!(await isClientOf(d.client_id, dev.id))) throw new Error("Pick one of your clients.");
   const now = Date.now();
   // Optional starter milestones, one per line.
   const lines = String(formData.get("milestones") ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 30);
@@ -56,69 +63,74 @@ export async function createProject(formData: FormData) {
     // The id is the JSI- number: one past the highest ever used, deleted projects included, so a
     // number (and any old email linking to it) never points at a different project.
     const { id } = await run(
-      `INSERT INTO projects (id, name, summary, client_id, status, budget_cents, start_date, due_date, created_at, updated_at)
+      `INSERT INTO projects (id, name, summary, client_id, developer_id, status, budget_cents, start_date, due_date, created_at, updated_at)
        VALUES (MAX((SELECT COALESCE(MAX(id), 0) FROM projects), (SELECT COALESCE(MAX(last_id), 0) FROM id_high_water WHERE name = 'projects')) + 1,
-               ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      d.name, d.summary || null, d.client_id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, now, now,
+               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      d.name, d.summary || null, d.client_id, dev.id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, now, now,
     );
     for (const [i, title] of lines.entries()) {
       await run("INSERT INTO milestones (project_id, title, position, created_at) VALUES (?, ?, ?, ?)", id, title.slice(0, 200), i, now);
     }
-    await logActivity(id, admin.id, "Project created");
+    await logActivity(id, dev.id, "Project created");
     return id;
   });
-  revalidatePath("/admin");
-  redirect(`/admin/projects/${id}`);
+  revalidatePath("/studio");
+  redirect(`/studio/projects/${id}`);
 }
 
 export async function updateProject(formData: FormData) {
-  const admin = await requireUser("admin");
-  const id = Number(formData.get("id"));
-  const before = await get<{ status: string }>("SELECT status FROM projects WHERE id = ?", id);
-  if (!before) throw new Error("Project not found");
+  const dev = await requireUser("studio");
+  const before = await ownedProject(dev, Number(formData.get("id")));
+  const id = before.id;
   const d = ProjectInput.parse(Object.fromEntries(formData));
+  if (d.client_id !== before.client_id && !(await isClientOf(d.client_id, dev.id))) throw new Error("Pick one of your clients.");
   await run(
     "UPDATE projects SET name = ?, summary = ?, client_id = ?, status = ?, budget_cents = ?, start_date = ?, due_date = ?, updated_at = ? WHERE id = ?",
     d.name, d.summary || null, d.client_id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, Date.now(), id,
   );
-  await logActivity(id, admin.id, before.status !== d.status ? `Status changed to ${projectStatus[d.status].label}` : "Project details updated");
+  await logActivity(id, dev.id, before.status !== d.status ? `Status changed to ${projectStatus[d.status].label}` : "Project details updated");
   refresh(id);
 }
 
 export async function deleteProject(formData: FormData) {
-  await requireUser("admin");
+  const dev = await requireUser("studio");
+  const p = await ownedProject(dev, Number(formData.get("id")));
   // Milestones, deliverables, messages, invoices and activity go with it (ON DELETE CASCADE).
-  await run("DELETE FROM projects WHERE id = ?", Number(formData.get("id")));
-  revalidatePath("/admin");
-  redirect("/admin");
+  await run("DELETE FROM projects WHERE id = ? AND developer_id = ?", p.id, dev.id);
+  revalidatePath("/studio");
+  redirect("/studio");
 }
 
 /* ---------------- milestones ---------------- */
 
 export async function addMilestone(formData: FormData) {
-  const admin = await requireUser("admin");
-  const projectId = Number(formData.get("project_id"));
+  const dev = await requireUser("studio");
+  const projectId = (await ownedProject(dev, Number(formData.get("project_id")))).id;
   const title = z.string().trim().min(1).max(200).parse(formData.get("title"));
   const due = optDate.parse(formData.get("due_date") ?? "");
   const pos = (await get<{ n: number }>("SELECT COALESCE(MAX(position), -1) + 1 AS n FROM milestones WHERE project_id = ?", projectId))?.n ?? 0;
   await run("INSERT INTO milestones (project_id, title, due_date, position, created_at) VALUES (?, ?, ?, ?, ?)", projectId, title, due ?? null, pos, Date.now());
-  await logActivity(projectId, admin.id, `Added milestone "${title}"`);
+  await logActivity(projectId, dev.id, `Added milestone "${title}"`);
   refresh(projectId);
 }
 
 export async function toggleMilestone(formData: FormData) {
-  const admin = await requireUser("admin");
-  const m = await get<Milestone>("SELECT * FROM milestones WHERE id = ?", Number(formData.get("id")));
+  const dev = await requireUser("studio");
+  const id = Number(formData.get("id"));
+  await ownedProjectOf("milestone", id, dev);
+  const m = await get<Milestone>("SELECT * FROM milestones WHERE id = ?", id);
   if (!m) return;
   const done = m.done ? 0 : 1;
   await run("UPDATE milestones SET done = ? WHERE id = ?", done, m.id);
-  await logActivity(m.project_id, admin.id, done ? `Completed milestone "${m.title}"` : `Reopened milestone "${m.title}"`);
+  await logActivity(m.project_id, dev.id, done ? `Completed milestone "${m.title}"` : `Reopened milestone "${m.title}"`);
   refresh(m.project_id);
 }
 
 export async function deleteMilestone(formData: FormData) {
-  await requireUser("admin");
-  const m = await get<Milestone>("SELECT * FROM milestones WHERE id = ?", Number(formData.get("id")));
+  const dev = await requireUser("studio");
+  const id = Number(formData.get("id"));
+  await ownedProjectOf("milestone", id, dev);
+  const m = await get<Milestone>("SELECT * FROM milestones WHERE id = ?", id);
   if (!m) return;
   await run("DELETE FROM milestones WHERE id = ?", m.id);
   refresh(m.project_id);
@@ -127,8 +139,8 @@ export async function deleteMilestone(formData: FormData) {
 /* ---------------- deliverables ---------------- */
 
 export async function shipDeliverable(formData: FormData) {
-  const admin = await requireUser("admin");
-  const projectId = Number(formData.get("project_id"));
+  const dev = await requireUser("studio");
+  const projectId = (await ownedProject(dev, Number(formData.get("project_id")))).id;
   const title = z.string().trim().min(1).max(200).parse(formData.get("title"));
   const url = httpUrl.parse(formData.get("url") ?? "");
   const notes = z.string().trim().max(4000).parse(formData.get("notes") ?? "");
@@ -142,18 +154,19 @@ export async function shipDeliverable(formData: FormData) {
       projectId, title, notes || null, url || null, version, Date.now(),
     );
     await run("UPDATE projects SET status = 'review' WHERE id = ? AND status IN ('intake', 'building')", projectId);
-    await logActivity(projectId, admin.id, `Shipped ${title} v${version}`);
+    await logActivity(projectId, dev.id, `Shipped ${title} v${version}`);
     return version;
   });
   refresh(projectId);
   await notifyDeliverableShipped(projectId, title, version, notes);
 }
 
-/** Client (or admin on their behalf) approves or asks for changes. */
+/** The client approves or asks for changes (or the developer records it on their behalf). */
 export async function reviewDeliverable(formData: FormData) {
   const user = await requireUser();
   const d = await get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", Number(formData.get("id")));
-  if (!d || !(await canAccessProject(user, d.project_id))) throw new Error("Not found");
+  const project = d && (await get<Project>("SELECT * FROM projects WHERE id = ?", d.project_id));
+  if (!d || !project || !(await canAccessProject(user, d.project_id))) throw new Error("Not found");
   if (d.status !== "in_review") return;
 
   const decision = z.enum(["approved", "changes_requested"]).parse(formData.get("decision"));
@@ -188,12 +201,14 @@ export async function reviewDeliverable(formData: FormData) {
   });
   if (!reviewed) return;
   refresh(d.project_id);
-  if (user.role === "client") await notifyDeliverableReviewed(d.project_id, d.title, d.version, decision, note, user.name);
+  if (user.id === project.client_id) await notifyDeliverableReviewed(d.project_id, d.title, d.version, decision, note, user.name);
 }
 
 export async function deleteDeliverable(formData: FormData) {
-  await requireUser("admin");
-  const d = await get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", Number(formData.get("id")));
+  const dev = await requireUser("studio");
+  const id = Number(formData.get("id"));
+  await ownedProjectOf("deliverable", id, dev);
+  const d = await get<Deliverable>("SELECT * FROM deliverables WHERE id = ?", id);
   if (!d) return;
   await run("DELETE FROM deliverables WHERE id = ?", d.id);
   refresh(d.project_id);
@@ -212,7 +227,8 @@ const MESSAGE_EMAILS_PER_THREAD: Limit = { limit: 6, windowMs: 10 * 60_000 };
 export async function postMessage(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   const projectId = Number(formData.get("project_id"));
-  if (!(await canAccessProject(user, projectId))) throw new Error("Not found");
+  const project = Number.isInteger(projectId) ? await get<Project>("SELECT * FROM projects WHERE id = ?", projectId) : undefined;
+  if (!project || !(await canAccessProject(user, projectId))) throw new Error("Not found");
   const raw = String(formData.get("body") ?? "");
   const fields = { body: raw.slice(0, 5000) };
   const body = raw.trim();
@@ -228,15 +244,15 @@ export async function postMessage(_: FormState, formData: FormData): Promise<For
 
   const emailKey = `msg:email:${projectId}:${user.id}`;
   if (await consume([[emailKey, MESSAGE_EMAILS_PER_THREAD]])) return { ok: true };
-  await notifyMessage(projectId, user.role, user.name, body);
+  await notifyMessage(projectId, user.id === project.developer_id, user.name, body);
   return { ok: true };
 }
 
 /* ---------------- invoices ---------------- */
 
 export async function createInvoice(formData: FormData) {
-  const admin = await requireUser("admin");
-  const projectId = Number(formData.get("project_id"));
+  const dev = await requireUser("studio");
+  const projectId = (await ownedProject(dev, Number(formData.get("project_id")))).id;
   const title = z.string().trim().min(1).max(200).parse(formData.get("title"));
   const amount = toCents(formData.get("amount"));
   if (amount <= 0) throw new Error("Amount must be more than zero.");
@@ -246,15 +262,17 @@ export async function createInvoice(formData: FormData) {
     "INSERT INTO invoices (project_id, title, amount_cents, status, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     projectId, title, amount, status, due ?? null, Date.now(),
   );
-  await logActivity(projectId, admin.id, status === "sent" ? `Invoice sent: ${title}` : `Invoice drafted: ${title}`);
+  await logActivity(projectId, dev.id, status === "sent" ? `Invoice sent: ${title}` : `Invoice drafted: ${title}`);
   refresh(projectId);
-  revalidatePath("/admin/invoices");
+  revalidatePath("/studio/invoices");
   if (status === "sent") await notifyInvoiceSent(id);
 }
 
 export async function setInvoiceStatus(formData: FormData) {
-  const admin = await requireUser("admin");
-  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
+  const dev = await requireUser("studio");
+  const id = Number(formData.get("id"));
+  await ownedProjectOf("invoice", id, dev);
+  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", id);
   if (!inv || paymentLocked(inv)) return;
   const status = z.enum(INVOICE_STATUSES).parse(formData.get("status"));
   if (status === inv.status) return;
@@ -263,22 +281,24 @@ export async function setInvoiceStatus(formData: FormData) {
     status, status === "paid" ? Date.now() : null, status === "paid" ? "manual" : null, inv.id,
   );
   const verb = { draft: "moved back to draft", sent: "sent", paid: "marked paid" }[status];
-  await logActivity(inv.project_id, admin.id, `Invoice ${verb}: ${inv.title}`);
+  await logActivity(inv.project_id, dev.id, `Invoice ${verb}: ${inv.title}`);
   refresh(inv.project_id);
-  revalidatePath("/admin/invoices");
+  revalidatePath("/studio/invoices");
   revalidatePath("/portal/invoices");
   revalidatePath(`/invoices/${inv.id}`);
-  // Email the client when a draft goes out, and a receipt when the studio records a payment.
+  // Email the client when a draft goes out, and a receipt when the developer records a payment.
   if (status === "sent" && inv.status === "draft") await notifyInvoiceSent(inv.id);
   if (status === "paid") await notifyInvoicePaid(inv.id, "manual");
 }
 
 export async function deleteInvoice(formData: FormData) {
-  const admin = await requireUser("admin");
-  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", Number(formData.get("id")));
+  const dev = await requireUser("studio");
+  const id = Number(formData.get("id"));
+  await ownedProjectOf("invoice", id, dev);
+  const inv = await get<Invoice>("SELECT * FROM invoices WHERE id = ?", id);
   if (!inv || paymentLocked(inv)) return;
   await run("DELETE FROM invoices WHERE id = ?", inv.id);
-  await logActivity(inv.project_id, admin.id, `Invoice deleted: ${inv.title}`);
+  await logActivity(inv.project_id, dev.id, `Invoice deleted: ${inv.title}`);
   refresh(inv.project_id);
-  revalidatePath("/admin/invoices");
+  revalidatePath("/studio/invoices");
 }

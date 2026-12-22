@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
   // Hide the Next.js dev badge (bottom-left). Compile and runtime errors still show.
   devIndicators: false,
   // Hardening headers on every response. The per-request CSP is set in src/proxy.ts.
+  // Pages from the studio days: the brief form and the developer pitch both live on the home page now.
+  async redirects() {
+    return [
+      { source: "/start", destination: "/", permanent: true },
+      { source: "/for-developers", destination: "/", permanent: true },
+    ];
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders({ https: servesHttps() }) }];
   },

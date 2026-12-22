@@ -1,4 +1,4 @@
-import type { DeliverableStatus, Invoice, InvoiceStatus, LeadStatus, ProjectStatus } from "./types";
+import type { DeliverableStatus, Invoice, InvoiceStatus, ProjectStatus } from "./types";
 
 export const money = (cents: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: process.env.CURRENCY ?? "USD", maximumFractionDigits: 0 }).format(cents / 100);
@@ -23,7 +23,6 @@ export function ago(ms: number) {
 
 export const projectCode = (id: number) => `JSI-${String(id).padStart(4, "0")}`;
 export const invoiceCode = (id: number, createdAt: number) => `INV-${new Date(createdAt).getFullYear()}-${String(id).padStart(4, "0")}`;
-export const leadCode = (id: number) => `BRF-${String(id).padStart(4, "0")}`;
 
 export const projectStatus: Record<ProjectStatus, { label: string; tone: Tone }> = {
   intake: { label: "Intake", tone: "neutral" },
@@ -43,13 +42,6 @@ export const invoiceStatus: Record<InvoiceStatus, { label: string; tone: Tone }>
   draft: { label: "Draft", tone: "muted" },
   sent: { label: "Due", tone: "warn" },
   paid: { label: "Paid", tone: "good" },
-};
-
-export const leadStatus: Record<LeadStatus, { label: string; tone: Tone }> = {
-  new: { label: "New", tone: "info" },
-  contacted: { label: "Contacted", tone: "warn" },
-  won: { label: "Won", tone: "good" },
-  lost: { label: "Lost", tone: "muted" },
 };
 
 export type Tone = "neutral" | "info" | "warn" | "good" | "bad" | "muted";

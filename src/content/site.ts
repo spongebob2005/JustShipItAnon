@@ -1,77 +1,77 @@
 /**
- * All marketing copy lives here so you can rebrand without touching components.
- * Prices and turnaround times are placeholders: set your own before launch.
+ * The public site's copy (home page, footer), in one place. The home page is for freelance
+ * developers: clients join through a developer's invite, so there's nothing for them to sign up to yet.
+ * Say only what works today; anything not built yet stays off this page.
  */
 export const site = {
   name: "JustShipItAnon",
   email: "justshipitanon-support@googlegroups.com",
-  availability: "Booking projects for next month",
-  tagline: "You brief it. We build it. We ship it.",
+  badge: "Free while we're getting started",
+  /** Three short sentences: the hero shows one per line, the last in orange. */
+  tagline: "Ship the build. Get the approval. Get paid.",
   pitch:
-    "A white-label product studio for founders and agencies. Send us the scope, track every build on a live project page, and put your name on the result. Ours never has to appear.",
+    "A client portal for freelance developers. Invite your clients, ship every build to their project page, and let them approve it and pay your invoice, all in one place.",
+  clientsNote: "Here as a client? You join through your developer's invite, then sign in to follow your projects.",
 
   ticker: [
-    "Fixed-scope sprints",
-    "Weekly drops to your portal",
-    "You own 100% of the code",
-    "NDA by default",
-    "White-label friendly",
+    "Free while we're getting started",
+    "Clients pay you directly",
+    "Every version kept: v1, v2, v3…",
     "Approve or request changes in one click",
+    "Your invoices, your payment link",
+    "No cut of your project money",
   ],
 
-  services: [
-    { code: "01", title: "MVPs & new products", body: "From a scoped brief to a working product your first users can log into. Auth, payments, admin included." },
-    { code: "02", title: "Web apps & dashboards", body: "Data-heavy internal tools and customer dashboards that stay fast with thousands of rows." },
-    { code: "03", title: "Marketing sites", body: "Landing pages and CMS-backed sites with real performance budgets and clean handover." },
-    { code: "04", title: "White-label overflow", body: "Agencies hand us the build, keep the client relationship, and present the work as their own." },
-    { code: "05", title: "Rescue & refactor", body: "Inherited a half-finished codebase? We audit it, stabilise it, and get it out the door." },
-    { code: "06", title: "Care plans", body: "Monthly maintenance, upgrades and small features after launch, on a predictable retainer." },
+  features: [
+    { code: "01", title: "Invite your clients", body: "Add a client by name and email. They get a link, make a free account, and see only their projects with you." },
+    { code: "02", title: "Milestones as a route", body: "Plan each project in milestones. Your client sees where it stands without having to ask." },
+    { code: "03", title: "Every version kept", body: "Ship a preview link with notes. Each new version sits next to the last, so v2 is easy to compare with v1." },
+    { code: "04", title: "Reviews in one click", body: "Your client approves a deliverable or requests changes with a note. You get an email either way." },
+    { code: "05", title: "Invoices from you", body: "Send invoices from the project with your name, tax ID and your own payment link or bank details." },
+    { code: "06", title: "Messages on the project", body: "Talk about the work next to the work, instead of in an email thread nobody can find later." },
   ],
 
-  process: [
-    { step: "Brief", body: "Fill in the project form. We reply within one business day with questions or a call slot." },
-    { step: "Quote", body: "A fixed scope, a fixed price and a milestone plan. No hourly surprises." },
-    { step: "Build", body: "Work ships to your private portal every week. You see progress, not status meetings." },
-    { step: "Review", body: "Approve each deliverable or request changes with a note. Every version is kept." },
-    { step: "Ship", body: "We deploy, hand over the repo and credentials, and stay on call for two weeks." },
+  steps: [
+    { step: "Invite", body: "Add your client. They accept the invite and make a free account in a minute." },
+    { step: "Plan", body: "Open a project with milestones, dates and a budget. It becomes the route your client follows." },
+    { step: "Ship", body: "Post a preview link with notes. Shipping the same deliverable again makes a new version." },
+    { step: "Review", body: "Your client approves it or asks for changes with a note, from their project page." },
+    { step: "Get paid", body: "Send the invoice. Your client pays you through your own link, and you mark it paid." },
   ],
 
-  plans: [
-    {
-      name: "Sprint",
-      price: "$1,500",
-      unit: "per 2-week sprint",
-      blurb: "A focused chunk of work on an existing product.",
-      features: ["One clear goal per sprint", "Weekly drop + demo", "Portal tracking", "Code in your repo"],
-      featured: false,
-    },
-    {
-      name: "Launch",
-      price: "from $3,500",
-      unit: "fixed scope",
-      blurb: "A new product or site, from brief to production.",
-      features: ["Scope & milestone plan", "Design + build + deploy", "Unlimited review rounds per milestone", "2 weeks post-launch support"],
-      featured: true,
-    },
-    {
-      name: "Care",
-      price: "$450",
-      unit: "per month",
-      blurb: "Keep a shipped product healthy and moving.",
-      features: ["Dependency & security upgrades", "Up to 8h of small features", "Uptime monitoring", "Priority response"],
-      featured: false,
-    },
-  ],
+  money: {
+    title: "Your money goes straight to you.",
+    points: [
+      { title: "Your payment link", body: "PayPal, Razorpay, Stripe, a UPI page or bank details: invoices show whatever you already use." },
+      { title: "No cut, no middleman", body: "JustShipItAnon never holds, processes or takes a share of what your clients pay you." },
+      { title: "Free for now", body: "No card, no trial clock. If paid plans come later, we'll say so on the site and by email first." },
+    ],
+  },
 
   faq: [
-    { q: "What does the \"Anon\" mean?", a: "We work white-label. Our name stays off your product, your repo and your client's invoice unless you want it there." },
-    { q: "Who owns the code?", a: "You do, from the first commit. We work in your repository, or transfer ours to you at handover." },
-    { q: "How do I see progress?", a: "Every project gets a private tracking page in the client portal: milestones, every shipped deliverable, invoices and a message thread." },
-    { q: "What if I don't like a deliverable?", a: "Hit \"Request changes\" with a note. We ship a new version on the same page so you can compare." },
-    { q: "How do payments work?", a: "Usually 50% to start and 50% at launch. Invoices appear in your portal, where you can pay online or print a copy." },
+    {
+      q: "What does it cost?",
+      a: "Nothing while we're getting started. If paid plans come later, we'll announce them on the site and by email before anything changes.",
+    },
+    {
+      q: "Who handles the money?",
+      a: "You and your client. Your invoices link to your own way of getting paid, and the money goes straight to you. JustShipItAnon never touches it.",
+    },
+    {
+      q: "Do my clients need an account?",
+      a: "Yes, a free one. They make it from your invite link with a password or Google, and see only the projects they're on.",
+    },
+    {
+      q: "Can a client work with more than one developer?",
+      a: "Yes. One client account can follow projects with several developers, and each developer sees only their own.",
+    },
+    {
+      q: "Who can see my projects?",
+      a: "You and the client on each project. Other developers and other clients can't see them.",
+    },
+    {
+      q: "I'm a client. How do I join?",
+      a: "Through your developer: ask them to invite you from their Clients page. There's no open sign-up for clients yet.",
+    },
   ],
-
-  projectTypes: ["MVP / new product", "Web app / dashboard", "Marketing site", "White-label for my agency", "Rescue an existing codebase", "Something else"],
-  budgets: ["Under $2k", "$2k – $5k", "$5k – $10k", "$10k – $20k", "$20k+", "Not sure yet"],
-  timelines: ["ASAP", "Within a month", "1–2 months", "3+ months", "Flexible"],
 };

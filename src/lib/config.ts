@@ -59,8 +59,8 @@ export const daysUntil = (d: Date) => Math.ceil((d.getTime() - Date.now()) / 86_
 
 /**
  * How email goes out: "resend" (RESEND_API_KEY, needs a verified domain), "gmail" (GMAIL_ADDRESS and
- * GMAIL_APP_PASSWORD), "brevo" (BREVO_API_KEY and BREVO_SENDER), or "outbox", which only records it on
- * /admin/outbox. When several are set, the first in that order wins.
+ * GMAIL_APP_PASSWORD), "brevo" (BREVO_API_KEY and BREVO_SENDER), or "outbox", which only records it in
+ * the emails table. When several are set, the first in that order wins.
  */
 export const emailMode = (): "resend" | "gmail" | "brevo" | "outbox" =>
   process.env.RESEND_API_KEY ? "resend" : gmailAccount() ? "gmail" : brevoAccount() ? "brevo" : "outbox";

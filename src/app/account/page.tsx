@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
-import { changePassword, unlinkGoogle, updateProfile } from "@/app/actions/auth";
+import { changePassword, emailSetPasswordLink, unlinkGoogle, updateProfile } from "@/app/actions/auth";
 import { AppShell } from "@/components/app-shell";
 import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { pendingContactEmail } from "@/lib/contact-email";
+import { get } from "@/lib/db";
 import { googleEnabled } from "@/lib/google";
+import { InvoiceDetailsForm, type SavedDetails } from "./invoice-details";
 import { TwoStepSection } from "./two-step";
 
 export const metadata: Metadata = { title: "Account" };
@@ -22,6 +25,16 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const hasPassword = Boolean(user.has_password);
   const google = googleEnabled();
   const result = GOOGLE_RESULT[(await searchParams).google ?? ""];
+  const invoiceDetails = user.is_developer
+    ? await get<SavedDetails>(
+        "SELECT business_name, contact_email, invoice_address, tax_id, payment_link, payment_note FROM users WHERE id = ?",
+        user.id,
+      )
+    : undefined;
+  // The form shows an address still waiting for its click, so saving other fields keeps that request.
+  const pendingContact = invoiceDetails ? await pendingContactEmail(user.id) : null;
+  const confirmedContact = invoiceDetails?.contact_email ?? null;
+  if (invoiceDetails && pendingContact) invoiceDetails.contact_email = pendingContact;
 
   return (
     <AppShell user={user}>
@@ -53,31 +66,40 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
         <Section title={setup ? "Choose your password" : hasPassword ? "Change password" : "Set a password"}>
           {!hasPassword && (
-            <p className="mb-4 text-sm text-ink-2">
-              You sign in with Google. Set a password to also sign in with {user.email}.
-            </p>
+            <StatefulForm action={emailSetPasswordLink} submit={<Submit pendingText="Sending…">Email me a link</Submit>}>
+              <p className="text-sm text-ink-2">
+                You sign in with Google. To also sign in with {user.email} and a password, we&apos;ll email you a link to set one there.
+              </p>
+            </StatefulForm>
           )}
-          <StatefulForm action={changePassword} submit={<Submit>{hasPassword ? "Update password" : "Set password"}</Submit>}>
-            {hasPassword && (
+          {hasPassword && (
+            <StatefulForm action={changePassword} submit={<Submit>Update password</Submit>}>
               <label className="field">
                 <span className="label">{setup ? "Temporary password" : "Current password"}</span>
                 <input name="current" type="password" required autoComplete="current-password" className="input" />
               </label>
-            )}
-            <label className="field">
-              <span className="label">New password (8+ characters)</span>
-              <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
-            </label>
-            <label className="field">
-              <span className="label">Confirm new password</span>
-              <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
-            </label>
-          </StatefulForm>
+              <label className="field">
+                <span className="label">New password (8+ characters)</span>
+                <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+              </label>
+              <label className="field">
+                <span className="label">Confirm new password</span>
+                <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+              </label>
+            </StatefulForm>
+          )}
         </Section>
 
-        {user.role === "admin" && !setup && <TwoStepSection user={user} />}
+        {invoiceDetails && (
+          <Section title="Invoice details">
+            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} pending={pendingContact} confirmed={confirmedContact} needsPassword={hasPassword} />
+          </Section>
+        )}
 
-        {user.role !== "admin" && (google || user.google_email) && (
+        {!setup && <TwoStepSection user={user} />}
+
+        {/* Google sign-in skips the two-step code, so accounts with two-step on don't use it. */}
+        {!user.two_step && (google || user.google_email) && (
           <Section title="Google sign-in">
             {user.google_email ? (
               <>

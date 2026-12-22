@@ -1,8 +1,44 @@
 import { after } from "next/server";
 import { brevoAccount, emailFrom, emailMode, gmailAccount } from "./config";
 import { run } from "./db";
+import { mentionsPlatform, plainName } from "./names";
 
-export type EmailMessage = { to: string; subject: string; text: string; html: string };
+/**
+ * `secret`: a sign-in or password link inside the message. The copy kept in the emails table has it
+ * blanked out once the message has really gone out, so the database never holds working links.
+ */
+export type EmailMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  secret?: string;
+  /** Who replies go to (the other person on the project). Without it, replies go to the platform's sender. */
+  replyTo?: { email: string; name: string };
+  /** Shown as "<fromName> via JustShipItAnon"; the address stays the platform's verified sender. */
+  fromName?: string;
+};
+
+const PLATFORM = "JustShipItAnon";
+
+/**
+ * A chosen name made safe for an email header: normalised, without hidden or right-to-left characters
+ * or anything that could break out of the header. Empty when it would pass for the platform itself.
+ */
+const headerName = (name?: string) => {
+  const clean = plainName(name ?? "").replace(/[\r\n"<>,;:\\@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return clean && !mentionsPlatform(clean) ? clean : "";
+};
+
+/** The sender name people see. A developer's name never stands alone, so nobody can send as "Your Bank" from our address. */
+export function senderName(fromName?: string) {
+  const clean = headerName(fromName);
+  return clean ? `${clean} via ${PLATFORM}` : PLATFORM;
+}
+
+/** Replies keep the platform sender when the address is missing or doesn't look like a single plain address. */
+const replyAddress = (r?: { email: string; name: string }) =>
+  r && /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(r.email) ? { email: r.email, name: headerName(r.name) } : null;
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -18,8 +54,10 @@ export function renderEmail(opts: {
   paragraphs: string[];
   quote?: string | null;
   cta?: { label: string; url: string };
+  replyTo?: { email: string; name: string } | null;
+  fromName?: string;
 }): EmailMessage {
-  const { to, subject, heading, paragraphs, quote, cta } = opts;
+  const { to, subject, heading, paragraphs, quote, cta, replyTo, fromName } = opts;
   const text = [
     heading,
     "",
@@ -43,15 +81,17 @@ ${cta ? `<p style="margin:22px 0 4px"><a href="${esc(cta.url)}" style="display:i
 <tr><td style="padding:14px 24px;border-top:2px solid #141311;font-size:12px;color:#77716a">Sent by JustShipItAnon.</td></tr>
 </table></td></tr></table></body></html>`;
 
-  return { to, subject, text, html };
+  return { to, subject, text, html, ...(replyTo ? { replyTo } : {}), ...(fromName ? { fromName } : {}) };
 }
 
 /** Sends now (or records it in the outbox when no provider is configured). Never throws. */
 export async function sendEmail(msg: EmailMessage): Promise<void> {
+  // Outbox mode delivers nothing (local runs and tests), so there the stored copy is the only copy.
+  const kept = (body: string, status: string) => (msg.secret && status !== "logged" ? body.split(msg.secret).join("[link removed]") : body);
   const record = (status: "sent" | "logged" | "failed", error: string | null = null) =>
     run(
       "INSERT INTO emails (to_email, subject, body_text, body_html, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      msg.to, msg.subject, msg.text, msg.html, status, error, Date.now(),
+      msg.to, msg.subject, kept(msg.text, status), kept(msg.html, status), status, error, Date.now(),
     ).catch((e) => console.error("[email] could not record in the outbox:", e instanceof Error ? e.message : e));
 
   if (emailMode() === "outbox") {
@@ -76,14 +116,21 @@ async function sendWithResend(msg: EmailMessage) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: emailFrom(), to: [msg.to], subject: msg.subject, html: msg.html, text: msg.text }),
+    body: JSON.stringify({
+      from: withName(emailFrom(), msg.fromName),
+      to: [msg.to],
+      subject: msg.subject,
+      html: msg.html,
+      text: msg.text,
+      ...(replyAddress(msg.replyTo) ? { reply_to: [replyAddress(msg.replyTo)!.email] } : {}),
+    }),
   });
   if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 
 /**
  * Brevo's transactional API. It takes one body type per request, so only the HTML goes (Brevo derives
- * the plain-text part). Replies go to the verified sender, since Brevo may rewrite the From address.
+ * the plain-text part). Replies go to the other person on the project when known, else the verified sender.
  */
 async function sendWithBrevo(msg: EmailMessage) {
   const account = brevoAccount();
@@ -92,8 +139,8 @@ async function sendWithBrevo(msg: EmailMessage) {
     method: "POST",
     headers: { "api-key": account.apiKey, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
-      sender: { name: "JustShipItAnon", email: account.sender },
-      replyTo: { email: account.sender, name: "JustShipItAnon" },
+      sender: { name: senderName(msg.fromName), email: account.sender },
+      replyTo: replyAddress(msg.replyTo) ?? { email: account.sender, name: PLATFORM },
       to: [{ email: msg.to }],
       subject: msg.subject,
       htmlContent: msg.html,
@@ -135,8 +182,23 @@ async function sendWithGmail(msg: EmailMessage) {
       socketTimeout: 20_000,
     });
   }
-  const info = await gmailTransport.sendMail({ from: emailFrom(), to: msg.to, subject: msg.subject, text: msg.text, html: msg.html });
+  const reply = replyAddress(msg.replyTo);
+  const info = await gmailTransport.sendMail({
+    from: withName(emailFrom(), msg.fromName),
+    to: msg.to,
+    subject: msg.subject,
+    text: msg.text,
+    html: msg.html,
+    ...(reply ? { replyTo: { name: reply.name, address: reply.email } } : {}),
+  });
   if (info.rejected?.length) throw new Error(`Gmail refused the recipient ${msg.to}`);
+}
+
+/** "Name <address>" with the display name swapped for senderName(fromName). */
+function withName(from: string, fromName?: string) {
+  if (!fromName) return from;
+  const address = from.match(/<([^>]+)>/)?.[1] ?? from.trim();
+  return `"${senderName(fromName)}" <${address}>`;
 }
 
 /** Queue emails to go out after the response, so clicks never wait on the email provider. */

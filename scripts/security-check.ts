@@ -101,7 +101,7 @@ async function live() {
   if (https) required.push("strict-transport-security");
 
   const seenNonces = new Set<string>();
-  for (const path of ["/", "/start", "/login"]) {
+  for (const path of ["/", "/signup", "/login"]) {
     const res = await fetch(base + path, { redirect: "manual" });
     const html = await res.text();
     const csp = res.headers.get("content-security-policy") ?? "";

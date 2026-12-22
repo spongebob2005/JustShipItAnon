@@ -13,7 +13,7 @@ import {
 } from "@/app/actions/projects";
 import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, paymentLocked, pct, projectCode, projectStatus } from "@/lib/format";
 import { activityOf, clientOptions, deliverablesOf, deliverableTitles, invoicesOf, messagesOf, milestonesOf } from "@/lib/queries";
-import { PROJECT_STATUSES, type Invoice, type Milestone, type ProjectRow, type User } from "@/lib/types";
+import { PROJECT_STATUSES, type Area, type Invoice, type Milestone, type ProjectRow, type User } from "@/lib/types";
 import { ConfirmButton, Submit } from "./forms";
 import { MessageForm } from "./message-form";
 import { ReviewForm } from "./review-form";
@@ -32,9 +32,10 @@ type Tab = (typeof TABS)[number];
 const shownLimit = (v: string | string[] | undefined, step: number) =>
   Math.min(MAX_SHOWN, Math.max(step, Math.ceil((Number(Array.isArray(v) ? v[0] : v) || step) / step) * step));
 
-export async function ProjectView({ project: p, user, shown = {} }: { project: ProjectRow; user: User; shown?: Shown }) {
-  const admin = user.role === "admin";
-  const base = `${admin ? "/admin" : "/portal"}/projects/${p.id}`;
+/** One project, as its developer sees it in the studio (`admin` below) or its client in the portal. */
+export async function ProjectView({ project: p, user, area, shown = {} }: { project: ProjectRow; user: User; area: Area; shown?: Shown }) {
+  const admin = area === "studio";
+  const base = `/${area}/projects/${p.id}`;
   const requested = (Array.isArray(shown.tab) ? shown.tab[0] : shown.tab) as Tab | undefined;
   const tab: Tab = requested && TABS.includes(requested) && (requested !== "settings" || admin) ? requested : "overview";
   const messageLimit = shownLimit(shown.messages, MESSAGES_STEP);
@@ -63,12 +64,14 @@ export async function ProjectView({ project: p, user, shown = {} }: { project: P
     <div>
       {/* ---------- header: where the project is on its route ---------- */}
       <header>
-        <Link href={admin ? "/admin" : "/portal"} className="text-sm font-semibold text-muted hover:text-signal">
+        <Link href={`/${area}`} className="text-sm font-semibold text-muted hover:text-signal">
           {admin ? "All projects" : "Overview"}
         </Link>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="font-mono text-sm font-semibold text-signal">{projectCode(p.id)}</p>
+            <p className="font-mono text-sm font-semibold text-signal">
+              {projectCode(p.id)} · {admin ? `for ${p.client_company ?? p.client_name}` : `with ${p.developer_name}`}
+            </p>
             <h1 className="display mt-1 text-3xl sm:text-5xl">{p.name}</h1>
             {p.summary && <p className="mt-3 max-w-2xl text-ink-2">{p.summary}</p>}
           </div>
@@ -79,7 +82,7 @@ export async function ProjectView({ project: p, user, shown = {} }: { project: P
           {milestones.length > 0 ? (
             <ShipmentTrack stops={milestones} />
           ) : (
-            <p className="text-sm text-muted">{admin ? "Add milestones in the overview below to draw the project's route." : "The studio is planning the milestones for this project."}</p>
+            <p className="text-sm text-muted">{admin ? "Add milestones in the overview below to draw the project's route." : "Your developer is planning the milestones for this project."}</p>
           )}
           <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 border-t-2 border-line pt-4 text-sm sm:grid-cols-4">
             <div>
@@ -123,11 +126,11 @@ export async function ProjectView({ project: p, user, shown = {} }: { project: P
       </nav>
 
       <div className="pt-8">
-        {tab === "overview" && <OverviewTab project={p} user={user} milestones={milestones} invoices={invoices} base={base} />}
+        {tab === "overview" && <OverviewTab project={p} admin={admin} milestones={milestones} invoices={invoices} base={base} />}
         {tab === "deliverables" && <DeliverablesTab project={p} admin={admin} limit={deliverableLimit} more={(n) => showMore("deliverables", n)} />}
-        {tab === "messages" && <MessagesTab project={p} user={user} limit={messageLimit} more={(n) => showMore("messages", n)} />}
+        {tab === "messages" && <MessagesTab project={p} user={user} admin={admin} limit={messageLimit} more={(n) => showMore("messages", n)} />}
         {tab === "invoices" && <InvoicesTab project={p} admin={admin} invoices={invoices} />}
-        {tab === "settings" && admin && <AdminSettings project={p} />}
+        {tab === "settings" && admin && <AdminSettings project={p} developerId={user.id} />}
       </div>
     </div>
   );
@@ -137,18 +140,17 @@ export async function ProjectView({ project: p, user, shown = {} }: { project: P
 
 async function OverviewTab({
   project: p,
-  user,
+  admin,
   milestones,
   invoices,
   base,
 }: {
   project: ProjectRow;
-  user: User;
+  admin: boolean;
   milestones: Milestone[];
   invoices: Invoice[];
   base: string;
 }) {
-  const admin = user.role === "admin";
   const [activity, { rows: latest }] = await Promise.all([activityOf(p.id), messagesOf(p.id, 3)]);
   const due = invoices.filter((i) => i.status === "sent");
   const current = milestones.find((m) => !m.done);
@@ -322,7 +324,7 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
         </details>
       )}
       {deliverables.length === 0 ? (
-        <Empty>{admin ? "Nothing shipped yet." : "Nothing to review yet. When the studio ships something for you to check, it appears here."}</Empty>
+        <Empty>{admin ? "Nothing shipped yet." : "Nothing to review yet. When your developer ships something for you to check, it appears here."}</Empty>
       ) : (
         <ul className="space-y-4">
           {deliverables.map((d) => {
@@ -376,8 +378,19 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
 
 /* ---------------------------------------------------------------- messages */
 
-async function MessagesTab({ project: p, user, limit, more }: { project: ProjectRow; user: User; limit: number; more: (n: number) => string }) {
-  const admin = user.role === "admin";
+async function MessagesTab({
+  project: p,
+  user,
+  admin,
+  limit,
+  more,
+}: {
+  project: ProjectRow;
+  user: User;
+  admin: boolean;
+  limit: number;
+  more: (n: number) => string;
+}) {
   const { rows: messages, total } = await messagesOf(p.id, limit);
   return (
     <div id="messages" className="max-w-3xl scroll-mt-20">
@@ -390,7 +403,7 @@ async function MessagesTab({ project: p, user, limit, more }: { project: Project
         </p>
       )}
       {messages.length === 0 ? (
-        <Empty>{admin ? "No messages yet." : "No messages yet. Ask the team anything about the project here; they get an email."}</Empty>
+        <Empty>{admin ? "No messages yet." : "No messages yet. Ask your developer anything about the project here; they get an email."}</Empty>
       ) : (
         <ul className="space-y-4">
           {messages.map((m) => {
@@ -400,7 +413,7 @@ async function MessagesTab({ project: p, user, limit, more }: { project: Project
                 <div className={`max-w-[85%] border-2 border-ink px-4 py-3 ${mine ? "bg-ink text-paper" : "bg-card"}`}>
                   <p className={`mb-1 text-xs ${mine ? "text-paper/60" : "text-muted"}`}>
                     <span className="font-semibold">{mine ? "You" : m.author_name}</span>
-                    {!mine && m.author_role === "admin" && " (studio)"}, {ago(m.created_at)}
+                    {!mine && m.author_is_developer ? " (developer)" : ""}, {ago(m.created_at)}
                   </p>
                   <p className="whitespace-pre-line text-sm">{m.body}</p>
                 </div>
@@ -409,7 +422,7 @@ async function MessagesTab({ project: p, user, limit, more }: { project: Project
           })}
         </ul>
       )}
-      <MessageForm projectId={p.id} placeholder={admin ? "Message the client…" : "Message the team…"} />
+      <MessageForm projectId={p.id} placeholder={admin ? "Message the client…" : "Message your developer…"} />
     </div>
   );
 }
@@ -507,8 +520,8 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
 
 /* ---------------------------------------------------------------- settings (studio only) */
 
-async function AdminSettings({ project: p }: { project: ProjectRow }) {
-  const clients = await clientOptions();
+async function AdminSettings({ project: p, developerId }: { project: ProjectRow; developerId: number }) {
+  const clients = await clientOptions(developerId);
   return (
     <Section title="Project settings" className="max-w-2xl">
       <form key={p.updated_at} action={updateProject} className="grid gap-3">

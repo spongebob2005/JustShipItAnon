@@ -18,9 +18,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3000"),
-  title: { default: "JustShipItAnon — you brief it, we ship it", template: "%s · JustShipItAnon" },
+  title: { default: "JustShipItAnon — a client portal for freelance developers", template: "%s · JustShipItAnon" },
   description:
-    "A white-label product studio. Fixed-scope sprints, weekly drops, and a live tracking page for every project you send us.",
+    "Invite your clients, ship every build to their project page, and let them approve it and pay your invoice directly. Free while we're getting started.",
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

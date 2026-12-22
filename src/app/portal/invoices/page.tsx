@@ -7,11 +7,11 @@ import { invoicesFor } from "@/lib/queries";
 export const metadata: Metadata = { title: "Invoices" };
 
 export default async function ClientInvoicesPage() {
-  const user = await requireUser("client");
+  const user = await requireUser("portal");
   return (
     <>
       <PageHeader kicker="Billing" title="Invoices" />
-      <InvoiceTable invoices={await invoicesFor(user)} admin={false} />
+      <InvoiceTable invoices={await invoicesFor(user)} area="portal" />
     </>
   );
 }

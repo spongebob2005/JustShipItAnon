@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { hashPasswordSync } from "./password";
 
 /**
  * The database. Two backends, one API:
@@ -21,12 +19,6 @@ export const usingTurso = () => Boolean(TURSO_URL);
 
 const DB_PATH = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "justshipitanon.db");
 
-/**
- * Local backend only: where a first-run generated password goes. An owner-only file next to the
- * database, not the server log (logs are often kept for months or shipped to other services).
- * Deleted as soon as the studio admin sets their own password (actions/auth.ts).
- */
-export const INITIAL_PASSWORDS_FILE = path.join(path.dirname(DB_PATH), "initial-passwords.txt");
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -177,6 +169,49 @@ CREATE TABLE IF NOT EXISTS id_high_water (
   last_id INTEGER NOT NULL
 );
 
+-- Which clients work with which developers (a client can have several, and so can a developer).
+CREATE TABLE IF NOT EXISTS developer_clients (
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (developer_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_developer_clients_client ON developer_clients(client_id);
+
+-- A developer's invitation to a client, by email. Only the token's hash is stored; the link is single-use.
+CREATE TABLE IF NOT EXISTS invites (
+  token_hash TEXT PRIMARY KEY,
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  accepted_at INTEGER,
+  cancelled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_invites_developer ON invites(developer_id, created_at);
+
+-- Single-use links sent by email: confirming an address, or setting a new password. Hashes only.
+CREATE TABLE IF NOT EXISTS email_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+
+-- A developer sign-up waiting for its email to be confirmed. The account is only created then, with
+-- this sign-up's details, so nobody can claim an address they can't read. Each sign-up has its own link.
+CREATE TABLE IF NOT EXISTS pending_signups (
+  token_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL COLLATE NOCASE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  terms_accepted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pending_signups_email ON pending_signups(email);
+
 -- A sign-in that passed the password step and now waits for an authenticator-app code.
 CREATE TABLE IF NOT EXISTS login_challenges (
   token_hash TEXT PRIMARY KEY,
@@ -184,6 +219,16 @@ CREATE TABLE IF NOT EXISTS login_challenges (
   expires_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0
 );
+
+-- A contact email a developer typed in Account, waiting for a click from that inbox. Only a confirmed
+-- address goes on invoices, invites and Reply-To, so nobody can put someone else's address there.
+CREATE TABLE IF NOT EXISTS contact_confirmations (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_confirmations_user ON contact_confirmations(user_id);
 `;
 
 /** Columns added after the first release. Each is applied once, to databases that don't have it yet. */
@@ -206,6 +251,22 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   ["users", "totp_secret", "ALTER TABLE users ADD COLUMN totp_secret TEXT"],
   ["users", "totp_pending", "ALTER TABLE users ADD COLUMN totp_pending TEXT"],
   ["users", "totp_last_step", "ALTER TABLE users ADD COLUMN totp_last_step INTEGER"],
+  // The platform (developers and clients). The old role column stays, with every row 'client', so the
+  // users table never needs a rebuild (it cascades to most other tables).
+  ["users", "is_developer", "ALTER TABLE users ADD COLUMN is_developer INTEGER NOT NULL DEFAULT 0"],
+  ["users", "email_verified_at", "ALTER TABLE users ADD COLUMN email_verified_at INTEGER"],
+  ["users", "terms_accepted_at", "ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER"],
+  // Set when the account has no password it can use and must set one through a reset link.
+  ["users", "password_reset_required", "ALTER TABLE users ADD COLUMN password_reset_required INTEGER NOT NULL DEFAULT 0"],
+  // What a developer's invoices show as the sender, and how their clients pay them.
+  ["users", "business_name", "ALTER TABLE users ADD COLUMN business_name TEXT"],
+  ["users", "contact_email", "ALTER TABLE users ADD COLUMN contact_email TEXT"],
+  ["users", "invoice_address", "ALTER TABLE users ADD COLUMN invoice_address TEXT"],
+  ["users", "tax_id", "ALTER TABLE users ADD COLUMN tax_id TEXT"],
+  ["users", "payment_link", "ALTER TABLE users ADD COLUMN payment_link TEXT"],
+  ["users", "payment_note", "ALTER TABLE users ADD COLUMN payment_note TEXT"],
+  // The developer who runs the project. NULL only before the platform upgrade.
+  ["projects", "developer_id", "ALTER TABLE projects ADD COLUMN developer_id INTEGER REFERENCES users(id) ON DELETE CASCADE"],
 ];
 
 /* ---------------- backends ---------------- */
@@ -342,8 +403,8 @@ async function setUp(db: Backend) {
     );
     // Needs the column above. One Google account can belong to one user only (NULLs don't clash).
     await c.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)", []);
-    const [{ n }] = (await c.all("SELECT COUNT(*) AS n FROM users", [])) as { n: number }[];
-    if (Number(n) === 0) await seed(c);
+    await c.run("CREATE INDEX IF NOT EXISTS idx_projects_developer ON projects(developer_id, updated_at)", []);
+    await upgradeToPlatform(c);
   });
 }
 
@@ -373,36 +434,33 @@ async function rebuildInvoicesWithAutoincrement(c: Conn) {
 }
 
 /**
- * First run: create the studio admin, and nothing else (no demo accounts or sample data).
- * The password comes from ADMIN_PASSWORD. Without it, a local install generates one and writes it
- * to INITIAL_PASSWORDS_FILE (owner-only, never the log) to be changed at first login; a Turso
- * install has no file anyone could read, so it refuses to start instead.
+ * One-time move from the single-studio version to the platform, run while an admin account still
+ * exists (so never again afterwards, and never on a fresh database). The studio admin becomes an
+ * ordinary developer who runs every existing project and works with every existing client. Clients
+ * still on a password the studio generated (and so knows) lose it and are signed out: they set their
+ * own through a reset link. Accounts that existed before count as verified. Runs inside setUp's
+ * transaction, so two servers starting together can't both do it.
  */
-async function seed(c: Conn) {
-  const adminEmail = process.env.ADMIN_EMAIL?.trim() || "admin@justshipitanon.dev";
-  let password = process.env.ADMIN_PASSWORD;
-  // Always a temporary password: one from ADMIN_PASSWORD sits in the host's settings, so it's replaced
-  // at first sign-in and the setting can then be deleted.
-  const mustChange = 1;
-  if (!password) {
-    if (usingTurso()) {
-      throw new Error(
-        "The database is empty and ADMIN_PASSWORD is not set. Set ADMIN_EMAIL and ADMIN_PASSWORD for the first start, " +
-          "so the studio login can be created (you can change the password from Account afterwards).",
-      );
-    }
-    password = randomBytes(12).toString("base64url");
-    fs.writeFileSync(INITIAL_PASSWORDS_FILE, `${adminEmail}  ${password}\n`, { flag: "a", mode: 0o600 });
-    console.log(
-      `[setup] Created the studio login ${adminEmail}. Its first-login password is in ${INITIAL_PASSWORDS_FILE} ` +
-        "(readable by this user only). You'll choose your own when you log in, and the file is deleted then. " +
-        "Set ADMIN_EMAIL and ADMIN_PASSWORD before the first start to skip this.",
-    );
-  }
+async function upgradeToPlatform(c: Conn) {
+  const admins = (await c.all("SELECT id FROM users WHERE role = 'admin' ORDER BY id", [])) as { id: number }[];
+  if (admins.length === 0) return;
+  const owner = Number(admins[0].id);
+  const now = Date.now();
+  await c.run("UPDATE users SET email_verified_at = ? WHERE email_verified_at IS NULL", [now]);
+  await c.run("UPDATE projects SET developer_id = ? WHERE developer_id IS NULL", [owner]);
   await c.run(
-    "INSERT INTO users (email, name, company, password_hash, role, created_at, must_change_password) VALUES (?, ?, ?, ?, 'admin', ?, ?)",
-    [adminEmail, "Studio Admin", null, hashPasswordSync(password), Date.now(), mustChange],
+    "INSERT OR IGNORE INTO developer_clients (developer_id, client_id, created_at) SELECT ?, id, ? FROM users WHERE role = 'client'",
+    [owner, now],
   );
+  await c.run(
+    "DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'client' AND must_change_password = 1)",
+    [],
+  );
+  await c.run(
+    "UPDATE users SET password_hash = 'none', must_change_password = 0, password_reset_required = 1 WHERE role = 'client' AND must_change_password = 1",
+    [],
+  );
+  await c.run("UPDATE users SET is_developer = 1, role = 'client' WHERE role = 'admin'", []);
 }
 
 // Opened lazily (first query), and kept on globalThis so dev hot-reloads reuse one connection.

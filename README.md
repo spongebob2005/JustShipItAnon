@@ -46,7 +46,7 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 
 | Part | Where | What it does |
 |---|---|---|
-| **Marketing site** | `/`, `/start` | Services, process, pricing, FAQ, and a brief form that drops straight into your lead inbox |
+| **Home page** | `/` | For freelance developers: what the portal does, how getting paid works, and a sign-up button |
 | **Studio dashboard** | `/admin` | Projects, clients, leads, invoices, and an outbox of every email the app sends |
 | **Client portal** | `/portal` | Each project drawn as a delivery route of milestones, plus what needs the client now: deliverables to review and invoices to pay |
 | **One sign-in page** | `/login` | Email and password, or Google. Clients land on their portal, the studio on its dashboard |
@@ -263,16 +263,14 @@ npx vercel --prod
 | `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and login redirects. Defaults to `http://localhost:3000`; pass a URL to check a deployment, or `--offline`. Exits non-zero on any failure |
 | `npm run security:attack` | Builds the app, starts it on a throwaway database, and tries to break in: other clients' data, studio-only actions as a client or stranger, forged requests, script injection, password-guess bursts, two-step codes. Never touches your data or a deployed site. Exits non-zero on any failure |
 | `npm run stress` | Builds the app, starts it on a throwaway database, and measures pages and actions under rising load, floods the forms, sends oversized requests and watches memory. Never touches your data or a deployed site |
-| `npm run pitch:check` | Checks the wording and the live copy of the developer pitch page: no prices, one contact address, nothing presented as available before it is. Pass a URL to check a deployment, or `--offline` |
 
-Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `pitch:check --offline` and `security:attack`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
+Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check and `security:attack`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
 
 ## Project structure
 
 ```
 src/
 ├── content/site.ts              all marketing copy, prices and FAQ (edit this to rebrand)
-├── content/for-developers.ts    copy for the developer pitch page
 ├── proxy.ts                     per-request CSP nonce
 ├── instrumentation.ts           startup checks (APP_URL, Turso on Vercel, payment mode, proxy setup)
 ├── app/
@@ -282,7 +280,6 @@ src/
 │   ├── portal/                  client portal
 │   ├── account/                 profile, password, Google sign-in
 │   ├── invoices/[id]/           printable invoice and "Pay online"
-│   ├── for-developers/          pitch page for freelance developers (shared by link, not indexed)
 │   ├── error.tsx                friendly error page (global-error.tsx for the root layout)
 │   ├── actions/                 server actions (each re-checks sign-in and ownership)
 │   └── api/
@@ -306,7 +303,6 @@ src/
 scripts/security-check.ts        the security:check script
 scripts/security-attack.ts       the security:attack script
 scripts/stress-test.ts           the stress script
-scripts/pitch-check.ts           the pitch:check script
 .github/workflows/checks.yml     the checks run on every push (required before production goes live)
 public/brand/                    logo, mark and social image (SVG and PNG)
 ```
