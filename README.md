@@ -30,7 +30,7 @@
 
 | | |
 |---|---|
-| **Live** | <https://justshipitanon.vercel.app>, on Vercel (functions in Mumbai, `bom1`) with a Turso database |
+| **Live** | <https://justshipitanon.sameeranshinde.me>, on Vercel (functions in Mumbai, `bom1`) with a Turso database |
 | **Who it's for** | Any freelance developer signs up, invites their clients by email, and runs their projects here |
 | **Plans** | Free (2 active projects) and Pro (monthly: unlimited projects, invoice reminders, templates, own invoice colour, CSV). Off until Dodo Payments is live; clients are always free |
 | **Sign-in** | Email and password or Google, with optional two-step sign-in through an authenticator app |
@@ -100,7 +100,7 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `APP_URL` | **production (required)** | Public address, e.g. `https://justshipitanon.vercel.app`. Used for links in emails and Google sign-in |
+| `APP_URL` | **production (required)** | Public address, e.g. `https://justshipitanon.sameeranshinde.me`. Used for links in emails and Google sign-in |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Vercel / serverless | Use a Turso database instead of a local file. Required on Vercel, where the server refuses to start without it |
 | `DATABASE_PATH` | production, own server | SQLite file location when not using Turso. Default `data/justshipitanon.db`; point it at a persistent disk |
 | `TRUSTED_PROXY_HOPS` | production, behind a proxy | How many reverse proxies sit in front of the app (usually `1`). Turns on per-IP rate limits. Leave unset if the app faces the internet directly, since the IP header could then be faked |
@@ -172,7 +172,7 @@ npx vercel link
 # 3. Environment variables (each command asks for the value)
 npx vercel env add TURSO_DATABASE_URL production
 npx vercel env add TURSO_AUTH_TOKEN production
-npx vercel env add APP_URL production             # e.g. https://justshipitanon.vercel.app
+npx vercel env add APP_URL production             # e.g. https://justshipitanon.sameeranshinde.me
 npx vercel env add TRUSTED_PROXY_HOPS production  # 1
 # plus your email keys, and Google's if you use it
 
