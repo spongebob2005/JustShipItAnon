@@ -447,7 +447,7 @@ async function main() {
     check((await page(`/invite/${ginaToken}`)).status === 200, "the invite link opens");
     const noTerms = await act("acceptInvite", { token: ginaToken, name: "Gina", password: "Gina-pass-12345" }, { page: `/invite/${ginaToken}`, withState: true });
     check(/terms/i.test(errorOf(noTerms)) && !q("SELECT id FROM users WHERE email = 'gina@attack.test'"), "accepting as a new account needs the terms", errorOf(noTerms));
-    const posing = await act("acceptInvite", { token: ginaToken, name: "JustShipIt\u00a0Anon Support", password: "Gina-pass-12345", terms: "on" }, { page: `/invite/${ginaToken}`, withState: true });
+    const posing = await act("acceptInvite", { token: ginaToken, name: "\u0408ust \u0405hip \u0406t Support", password: "Gina-pass-12345", terms: "on" }, { page: `/invite/${ginaToken}`, withState: true });
     check(/JustShipItAnon/.test(errorOf(posing)) && !q("SELECT id FROM users WHERE email = 'gina@attack.test'"), "a new client can't take a name that passes for the site", errorOf(posing));
     const gJar = new Jar();
     const g = await act("acceptInvite", { token: ginaToken, name: "Gina", password: "Gina-pass-12345", terms: "on" }, { jar: gJar, page: `/invite/${ginaToken}`, withState: true });
@@ -628,6 +628,10 @@ async function main() {
     }
     const sneaky = await act("updateInvoiceDetails", details({ business_name: "JustShipIt Anon Billing", password: DEV.pw }), { jar: admin, page: "/account", withState: true });
     check(!saved().b, "a business name that passes for the site is refused", errorOf(sneaky));
+    for (const lookalike of ["JustShipIt\u0410non", "Ju$t Shipl7 Billing", "J\u00fast Sh\u00edp \u00cdt"]) {
+      await act("updateInvoiceDetails", details({ business_name: lookalike, password: DEV.pw }), { jar: admin, page: "/account", withState: true });
+      check(!saved().b, `…also spelled with lookalike letters (${lookalike})`);
+    }
     const notices = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ? AND subject = 'Your invoice details changed'", DEV.email).n);
     const noticesBefore = notices();
     await act("updateInvoiceDetails", details({ password: DEV.pw }), { jar: admin, page: "/account", withState: true });
