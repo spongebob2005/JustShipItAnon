@@ -18,12 +18,27 @@ type ProjectInfo = {
   client_company: string | null;
   developer_name: string;
   developer_email: string;
+  /** The developer's contact email from Account → Invoice details; never their sign-in email. */
+  developer_contact: string | null;
 };
+
+/** Sender name and Reply-To for an email to the client: it comes from the developer. */
+const fromDeveloper = (p: ProjectInfo) => ({
+  fromName: p.developer_name,
+  replyTo: p.developer_contact ? { email: p.developer_contact, name: p.developer_name } : null,
+});
+
+/** Sender name and Reply-To for an email to the developer: it comes from the client (a confirmed address). */
+const fromClient = (p: ProjectInfo) => ({
+  fromName: p.client_name,
+  replyTo: { email: p.client_email, name: p.client_name },
+});
 
 const projectInfo = (projectId: number) =>
   get<ProjectInfo>(
     `SELECT p.id, p.name, u.name AS client_name, u.email AS client_email, u.company AS client_company,
-            COALESCE(dv.business_name, dv.name) AS developer_name, COALESCE(dv.contact_email, dv.email) AS developer_email
+            COALESCE(dv.business_name, dv.name) AS developer_name, COALESCE(dv.contact_email, dv.email) AS developer_email,
+            dv.contact_email AS developer_contact
        FROM projects p JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id WHERE p.id = ?`,
     projectId,
   );
@@ -48,10 +63,11 @@ export async function notifyDeliverableShipped(projectId: number, title: string,
       heading: `${title} v${version} is ready for review`,
       paragraphs: [
         `Hi ${firstName(p.client_name)},`,
-        `We just shipped a new deliverable on ${p.name} (${projectCode(p.id)}). Take a look, then approve it or request changes from your project page.`,
+        `${p.developer_name} just shipped a new deliverable on ${p.name} (${projectCode(p.id)}). Take a look, then approve it or request changes from your project page.`,
       ],
       quote: notes || null,
       cta: { label: "Review it", url: `${base}/portal/projects/${p.id}` },
+      ...fromDeveloper(p),
     }),
   ]);
 }
@@ -78,6 +94,7 @@ export async function notifyDeliverableReviewed(
       ],
       quote: note || null,
       cta: { label: "Open the project", url: `${base}/studio/projects/${p.id}` },
+      ...fromClient(p),
     }),
   ]);
 }
@@ -85,18 +102,19 @@ export async function notifyDeliverableReviewed(
 /* ---------------- messages ---------------- */
 
 /** A message went into a project's thread: email the other side. */
-export async function notifyMessage(projectId: number, fromDeveloper: boolean, authorName: string, body: string) {
+export async function notifyMessage(projectId: number, byDeveloper: boolean, authorName: string, body: string) {
   const p = await projectInfo(projectId);
   if (!p) return;
   const base = await appUrl();
   queueEmails([
     renderEmail({
-      to: fromDeveloper ? p.client_email : p.developer_email,
+      to: byDeveloper ? p.client_email : p.developer_email,
       subject: `New message on ${p.name}`,
       heading: `${authorName} sent a message`,
       paragraphs: [`On ${p.name} (${projectCode(p.id)}):`],
       quote: body,
-      cta: { label: "Reply", url: `${base}/${fromDeveloper ? "portal" : "studio"}/projects/${p.id}` },
+      cta: { label: "Reply", url: `${base}/${byDeveloper ? "portal" : "studio"}/projects/${p.id}` },
+      ...(byDeveloper ? fromDeveloper(p) : fromClient(p)),
     }),
   ]);
 }
@@ -107,7 +125,8 @@ type InvoiceInfo = Invoice & ProjectInfo & { project_id: number };
 const invoiceInfo = (invoiceId: number) =>
   get<InvoiceInfo>(
     `SELECT i.*, p.name, u.name AS client_name, u.email AS client_email, u.company AS client_company,
-            COALESCE(dv.business_name, dv.name) AS developer_name, COALESCE(dv.contact_email, dv.email) AS developer_email
+            COALESCE(dv.business_name, dv.name) AS developer_name, COALESCE(dv.contact_email, dv.email) AS developer_email,
+            dv.contact_email AS developer_contact
        FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id
       WHERE i.id = ?`,
     invoiceId,
@@ -124,10 +143,11 @@ export async function notifyInvoiceSent(invoiceId: number) {
       heading: `New invoice: ${inv.title}`,
       paragraphs: [
         `Hi ${firstName(inv.client_name)},`,
-        `Here's an invoice for ${money(inv.amount_cents)} on ${inv.name}${inv.due_date ? `, due ${day(inv.due_date)}` : ""}.`,
-        "You can view, print or pay it from your client portal.",
+        `${inv.developer_name} sent you an invoice for ${money(inv.amount_cents)} on ${inv.name}${inv.due_date ? `, due ${day(inv.due_date)}` : ""}.`,
+        "The invoice page says how to pay, and you can print it from there.",
       ],
       cta: { label: "View invoice", url: `${base}/invoices/${inv.id}` },
+      ...fromDeveloper(inv),
     }),
   ]);
 }
@@ -144,9 +164,10 @@ export async function notifyInvoicePaid(invoiceId: number, via: "online" | "manu
       heading: "Thanks, payment received",
       paragraphs: [
         `Hi ${firstName(inv.client_name)},`,
-        `We've received ${money(inv.amount_cents)} for ${inv.title} on ${inv.name}. Your receipt is the invoice page below, marked paid.`,
+        `${inv.developer_name} has received your ${money(inv.amount_cents)} for ${inv.title} on ${inv.name}. Your receipt is the invoice page below, marked paid.`,
       ],
       cta: { label: "View receipt", url: `${base}/invoices/${inv.id}` },
+      ...fromDeveloper(inv),
     }),
   ];
   if (via === "online") {

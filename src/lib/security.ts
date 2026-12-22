@@ -8,16 +8,13 @@
 /** True when the public URL is HTTPS, so HSTS and upgrade-insecure-requests are safe to send. */
 export const servesHttps = (appUrl = process.env.APP_URL) => /^https:\/\//i.test(appUrl?.trim() ?? "");
 
-/** Checkout pages a payment form may post (or be redirected) to. */
-const PAYMENT_FORM_TARGETS = ["https://*.dodopayments.com"];
-
 /**
  * Strict, nonce-based Content-Security-Policy.
  * - Scripts: only those carrying this request's nonce (Next.js adds it to its own scripts), plus what
  *   they load ('strict-dynamic'). Injected <script> tags and inline handlers (onclick=…) never run.
  * - Styles: stylesheets from us; `style=""` attributes stay allowed (progress bars, animation delays,
  *   and email previews on the Outbox use them). They can't run code.
- * - Nothing may frame us (clickjacking), forms only post to us or the payment checkout, no plugins,
+ * - Nothing may frame us (clickjacking), forms only post to us, no plugins,
  *   no <base> hijacking.
  */
 export function buildCsp({ nonce, dev, https }: { nonce: string; dev: boolean; https: boolean }) {
@@ -36,7 +33,7 @@ export function buildCsp({ nonce, dev, https }: { nonce: string; dev: boolean; h
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
-    "form-action": ["'self'", ...PAYMENT_FORM_TARGETS],
+    "form-action": ["'self'"],
     "frame-ancestors": ["'none'"],
   };
   const policy = Object.entries(directives).map(([k, v]) => `${k} ${v.join(" ")}`);

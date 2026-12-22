@@ -4,7 +4,9 @@ import { AppShell } from "@/components/app-shell";
 import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { get } from "@/lib/db";
 import { googleEnabled } from "@/lib/google";
+import { InvoiceDetailsForm, type SavedDetails } from "./invoice-details";
 import { TwoStepSection } from "./two-step";
 
 export const metadata: Metadata = { title: "Account" };
@@ -22,6 +24,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const hasPassword = Boolean(user.has_password);
   const google = googleEnabled();
   const result = GOOGLE_RESULT[(await searchParams).google ?? ""];
+  const invoiceDetails = user.is_developer
+    ? await get<SavedDetails>(
+        "SELECT business_name, contact_email, invoice_address, tax_id, payment_link, payment_note FROM users WHERE id = ?",
+        user.id,
+      )
+    : undefined;
 
   return (
     <AppShell user={user}>
@@ -74,6 +82,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             </label>
           </StatefulForm>
         </Section>
+
+        {invoiceDetails && (
+          <Section title="Invoice details">
+            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} />
+          </Section>
+        )}
 
         {!setup && <TwoStepSection user={user} />}
 

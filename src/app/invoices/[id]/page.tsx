@@ -1,50 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Logo } from "@/components/ui";
 import { PrintButton } from "@/components/print-button";
-import { site } from "@/content/site";
 import { requireUser } from "@/lib/auth";
 import { day, invoiceCode, invoiceStatus, money, projectCode } from "@/lib/format";
-import { payInvoice } from "@/app/actions/billing";
-import { Submit } from "@/components/forms";
-import { paymentsEnabled } from "@/lib/config";
 import { invoiceFor } from "@/lib/queries";
-import { dodo, settlePayment } from "@/lib/payments";
 
 export const metadata: Metadata = { title: "Invoice" };
 
-type Search = { checkout?: string; cancelled?: string };
-
-export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
-  const user = await requireUser();
-  const id = Number((await params).id);
-  let inv = await invoiceFor(user, id);
-  const { checkout, cancelled } = await searchParams;
-  const returned = checkout === "return";
-
-  // Back from Dodo checkout. Ask Dodo directly about the session we created for this invoice
-  // (never trust the URL), since the webhook may not have arrived yet or isn't set up locally.
-  // settlePayment is idempotent, so racing the webhook is fine.
-  let returnState: "paid" | "pending" | null = null;
-  if (returned && paymentsEnabled() && inv.status !== "paid" && inv.checkout_session_id) {
-    try {
-      const session = await dodo().checkoutSessions.retrieve(inv.checkout_session_id);
-      if (session.payment_id) {
-        const result = await settlePayment(await dodo().payments.retrieve(session.payment_id));
-        if (result === "pending") returnState = "pending";
-        inv = await invoiceFor(user, id);
-      } else {
-        returnState = "pending";
-      }
-    } catch (e) {
-      console.error("[payments] could not confirm checkout session", e);
-    }
+/** The host a payment link goes to, shown under the button so the client knows where they're sent. */
+const hostOf = (link: string) => {
+  try {
+    return new URL(link).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
   }
-  if (returned && inv.status === "paid") returnState = "paid";
+};
+
+export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireUser();
+  const inv = await invoiceFor(user, Number((await params).id));
   const isClient = inv.client_id === user.id;
-  const canPay = isClient && inv.status === "sent" && paymentsEnabled();
   const back = isClient ? `/portal/projects/${inv.project_id}` : `/studio/projects/${inv.project_id}`;
   const st = invoiceStatus[inv.status];
+  const code = invoiceCode(inv.id, inv.created_at);
+  const unpaid = inv.status !== "paid";
+  const payHost = inv.payment_link ? hostOf(inv.payment_link) : null;
+  const hasPaymentDetails = Boolean(payHost || inv.payment_note);
 
   return (
     <div className="min-h-dvh px-5 py-10 print:p-0">
@@ -52,30 +33,24 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         <Link href={back} className="label hover:!text-signal">← Back to project</Link>
         <PrintButton />
       </div>
-      {returnState === "paid" && (
-        <p role="status" className="no-print mx-auto mb-6 max-w-3xl border-2 border-good bg-good/10 px-4 py-3 font-semibold text-good">
-          ✓ Payment received. Thank you! A receipt is on its way to your inbox.
-        </p>
-      )}
-      {returnState === "pending" && (
-        <p role="status" className="no-print mx-auto mb-6 max-w-3xl border-2 border-warn bg-warn/10 px-4 py-3 font-semibold text-warn">
-          Your payment is processing. This page will show it as paid once your bank confirms it.
-        </p>
-      )}
-      {cancelled && inv.status !== "paid" && (
-        <p role="status" className="no-print mx-auto mb-6 max-w-3xl border-2 border-ink bg-paper-2 px-4 py-3 text-sm">
-          Payment cancelled. Nothing was charged. You can try again whenever you&apos;re ready.
+      {!isClient && unpaid && !hasPaymentDetails && (
+        <p role="status" className="no-print mx-auto mb-6 max-w-3xl border-2 border-warn bg-warn/10 px-4 py-3 text-sm font-semibold text-warn">
+          This invoice doesn&apos;t say how to pay you yet. Add a payment link or instructions in{" "}
+          <Link href="/account" className="underline">Account → Invoice details</Link>.
         </p>
       )}
       <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-8 sm:p-12 print:border-0">
         <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-ink pb-8">
-          <div>
-            <Logo />
-            <p className="mt-3 break-all text-sm text-muted">{site.email}</p>
+          <div className="min-w-0">
+            <p className="label">From</p>
+            <p className="mt-1 text-xl font-bold">{inv.issuer_name}</p>
+            {inv.issuer_address && <p className="mt-1 whitespace-pre-line text-sm">{inv.issuer_address}</p>}
+            {inv.issuer_email && <p className="mt-1 break-all text-sm text-muted">{inv.issuer_email}</p>}
+            {inv.issuer_tax_id && <p className="mt-1 text-sm text-muted">Tax ID: {inv.issuer_tax_id}</p>}
           </div>
           <div className="text-right">
             <p className="display text-4xl">Invoice</p>
-            <p className="mt-1 font-mono text-sm">{invoiceCode(inv.id, inv.created_at)}</p>
+            <p className="mt-1 font-mono text-sm">{code}</p>
             <p className={`mt-3 inline-block border-2 px-3 py-1 font-mono text-sm font-bold tone-${st.tone}`}>{inv.status === "paid" ? "PAID" : st.label.toUpperCase()}</p>
           </div>
         </header>
@@ -113,17 +88,30 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </table>
 
         <div className="mt-6 flex flex-wrap items-end justify-between gap-6 border-t-2 border-ink pt-4">
-          <div className="no-print">
-            {canPay && (
-              <form action={payInvoice}>
-                <input type="hidden" name="id" value={inv.id} />
-                <Submit className="btn btn-signal px-6 py-3 text-base" pendingText="Opening secure checkout…">
-                  Pay {money(inv.amount_cents)} online →
-                </Submit>
-                <p className="mt-2 text-xs text-muted">Secure checkout by Dodo Payments. We never see your payment details.</p>
-              </form>
-            )}
-          </div>
+          {unpaid && hasPaymentDetails ? (
+            <div className="min-w-0 max-w-md">
+              <p className="label">How to pay</p>
+              {payHost && (
+                <div className="mt-2">
+                  <a
+                    href={inv.payment_link!}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="no-print btn btn-signal px-6 py-3 text-base"
+                  >
+                    Pay {money(inv.amount_cents)} →
+                  </a>
+                  <p className="no-print mt-2 break-words text-xs text-muted">
+                    Opens {payHost}, set up by {inv.issuer_name}, not by JustShipItAnon. Quote {code} with your payment.
+                  </p>
+                  <p className="hidden break-all text-sm print:block">Pay at {inv.payment_link}</p>
+                </div>
+              )}
+              {inv.payment_note && <p className="mt-3 whitespace-pre-line break-words text-sm">{inv.payment_note}</p>}
+            </div>
+          ) : (
+            <div />
+          )}
           <div className="ml-auto text-right">
             <p className="label">Total</p>
             <p className="display text-4xl">{money(inv.amount_cents)}</p>
@@ -131,9 +119,17 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </div>
 
         <footer className="mt-12 border-t-2 border-line pt-6 text-sm text-muted">
-          {inv.status === "paid"
-            ? `Thank you. This invoice has been paid in full${inv.paid_via === "online" ? " online" : ""}.`
-            : `${canPay ? "Pay online above, or use" : "Payment details were sent with"} the bank details from your contract. Questions about this invoice? Email ${site.email} and quote ${invoiceCode(inv.id, inv.created_at)}.`}
+          <p>
+            {unpaid
+              ? `Questions about this invoice? ${inv.issuer_email ? `Email ${inv.issuer_email}` : `Message ${inv.issuer_name} on your project page`} and quote ${code}.`
+              : `Thank you. This invoice has been paid in full${inv.paid_via === "online" ? " online" : ""}.`}
+          </p>
+          <p className="mt-4 text-xs">
+            Sent via{" "}
+            <Link href="/" className="font-semibold hover:!text-signal">
+              JustShipIt<span className="text-signal">/</span>Anon
+            </Link>
+          </p>
         </footer>
       </article>
     </div>

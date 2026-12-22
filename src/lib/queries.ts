@@ -152,10 +152,23 @@ export type InvoiceRow = Invoice & {
   client_email: string;
   client_id: number;
   developer_id: number;
+} & IssuerDetails;
+
+/** What a developer puts on their invoices (Account → Invoice details). Never their sign-in email. */
+export type IssuerDetails = {
+  /** Business name if set, else the developer's own name. */
+  issuer_name: string;
+  issuer_email: string | null;
+  issuer_address: string | null;
+  issuer_tax_id: string | null;
+  payment_link: string | null;
+  payment_note: string | null;
 };
 
-const INVOICE_ROW = `SELECT i.*, p.name AS project_name, p.client_id, p.developer_id, u.name AS client_name, u.company AS client_company, u.email AS client_email
-                       FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id`;
+const INVOICE_ROW = `SELECT i.*, p.name AS project_name, p.client_id, p.developer_id, u.name AS client_name, u.company AS client_company, u.email AS client_email,
+                              COALESCE(dv.business_name, dv.name) AS issuer_name, dv.contact_email AS issuer_email, dv.invoice_address AS issuer_address,
+                              dv.tax_id AS issuer_tax_id, dv.payment_link, dv.payment_note
+                       FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id`;
 
 /** A client's invoices from every developer they work with (sent and paid; drafts stay private). */
 export async function invoicesFor(user: User): Promise<InvoiceRow[]> {
