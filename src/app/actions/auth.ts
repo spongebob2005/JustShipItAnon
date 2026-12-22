@@ -218,8 +218,12 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   // Sign out every other device (anyone holding an old session loses it) and give this browser a fresh session.
   await endAllSessions(user.id);
   await run("DELETE FROM contact_confirmations WHERE user_id = ?", user.id);
+  // Changing the password is also how someone locks out a person who had their session, so a Google
+  // account connected under another address goes too (one with the account's own address reconnects itself).
+  const { changes: googleRemoved } = await run("UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ? AND google_sub IS NOT NULL AND (google_email IS NULL OR lower(google_email) != lower(email))", user.id);
   await createSession(user.id);
   if (user.must_change_password) redirect(homeFor(user));
+  if (googleRemoved) return { ok: true, message: "Password updated. Every other device has been signed out, and Google sign-in was disconnected: connect it again below if it was yours." };
   return { ok: true, message: "Password updated. Every other device has been signed out." };
 }
 

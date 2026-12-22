@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { createSession, getUser, homeFor, trustThisDevice } from "@/lib/auth";
 import { appUrl } from "@/lib/config";
 import { get, run, tx } from "@/lib/db";
+import { queueEmails, renderEmail } from "@/lib/email";
 import { decodeFlow, finishGoogleFlow, GOOGLE_COOKIE, GOOGLE_COOKIE_PATH, googleEnabled, GoogleSignInError } from "@/lib/google";
 import { NO_PASSWORD } from "@/lib/password";
 import { safeRedirectPath } from "@/lib/security";
@@ -37,6 +38,20 @@ export async function GET(request: NextRequest) {
     const owner = await get<{ id: number }>("SELECT id FROM users WHERE google_sub = ?", identity.sub);
     if (owner && owner.id !== me.id) redirect("/account?google=taken");
     await run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, me.id);
+    // Tell the sign-in address, so a connection made by someone holding the session doesn't go unnoticed.
+    queueEmails([
+      renderEmail({
+        to: me.email,
+        subject: "Google sign-in was connected to your account",
+        heading: "Google sign-in connected",
+        paragraphs: [
+          `Hi ${me.name.split(" ")[0]},`,
+          `The Google account ${identity.email} can now sign in to your JustShipItAnon account.`,
+          "If you didn't do this, choose a new password now: that signs out every other device and disconnects this Google account.",
+        ],
+        cta: { label: "Open Account", url: `${await appUrl()}/account` },
+      }),
+    ]);
     redirect("/account?google=linked");
   }
 

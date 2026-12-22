@@ -69,6 +69,9 @@ export async function resetPassword(_: FormState, formData: FormData): Promise<F
   await run("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'", userId);
   // A contact email someone else asked for while they held the account doesn't survive the reset.
   await run("DELETE FROM contact_confirmations WHERE user_id = ?", userId);
+  // Nor does a Google account connected under another address (whoever held the session could have
+  // connected their own). One with the account's own address reconnects itself at the next Google sign-in.
+  await run("UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ? AND google_sub IS NOT NULL AND (google_email IS NULL OR lower(google_email) != lower(email))", userId);
   const row = await get<{ email: string }>("SELECT email FROM users WHERE id = ?", userId);
   // Failed sign-ins before the reset shouldn't keep the owner out with their new password.
   if (row) await reset(`login:acct:${row.email.toLowerCase()}`);
