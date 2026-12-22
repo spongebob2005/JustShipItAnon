@@ -23,13 +23,16 @@ export const GOOGLE_COOKIE = "jsia_google";
 export const GOOGLE_COOKIE_PATH = "/api/auth/google";
 
 /** What we remember between sending someone to Google and their return (in an httpOnly cookie, 10 minutes). */
-/** `link`: a signed-in user is connecting Google to their account (from Account), not signing in. */
-export type GoogleFlow = { state: string; verifier: string; nonce: string; next: string; link: boolean };
+/**
+ * `link`: a signed-in user is connecting Google to their account (from Account), not signing in.
+ * `signup`: started from the developer sign-up page, after ticking the terms: may create a developer account.
+ */
+export type GoogleFlow = { state: string; verifier: string; nonce: string; next: string; link: boolean; signup: boolean };
 
 const random = () => crypto.randomBytes(32).toString("base64url");
 
-export function startGoogleFlow(redirectUri: string, next: string, link = false): { url: string; flow: GoogleFlow } {
-  const flow: GoogleFlow = { state: random(), verifier: random(), nonce: random(), next, link };
+export function startGoogleFlow(redirectUri: string, next: string, link = false, signup = false): { url: string; flow: GoogleFlow } {
+  const flow: GoogleFlow = { state: random(), verifier: random(), nonce: random(), next, link, signup };
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID!,
     redirect_uri: redirectUri,
@@ -51,7 +54,7 @@ export function decodeFlow(value: string | undefined): GoogleFlow | null {
   try {
     const f = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
     return typeof f.state === "string" && typeof f.verifier === "string" && typeof f.nonce === "string" && typeof f.next === "string"
-      ? { ...f, link: f.link === true }
+      ? { ...f, link: f.link === true, signup: f.signup === true }
       : null;
   } catch {
     return null;

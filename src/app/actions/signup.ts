@@ -137,3 +137,12 @@ export async function resendVerification(): Promise<FormState> {
   await sendVerifyLink(user);
   return { ok: true, message: `Sent a new link to ${user.email}.` };
 }
+
+/** Account → Developer side: a client account starts running its own projects too. */
+export async function becomeDeveloper(_: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  if (user.is_developer) redirect("/studio");
+  if (formData.get("terms") !== "on") return { error: "Tick the box to agree to the terms first." };
+  await run("UPDATE users SET is_developer = 1, terms_accepted_at = ? WHERE id = ?", Date.now(), user.id);
+  redirect("/studio");
+}

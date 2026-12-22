@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { changePassword, emailSetPasswordLink, unlinkGoogle, updateProfile } from "@/app/actions/auth";
+import { becomeDeveloper } from "@/app/actions/signup";
 import { AppShell } from "@/components/app-shell";
 import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
@@ -19,12 +21,15 @@ const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   failed: { ok: false, text: "Connecting Google didn't finish. Try again." },
 };
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ google?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ google?: string; developer?: string }> }) {
   const user = await requireUser(undefined, { allowTemporaryPassword: true });
   const setup = Boolean(user.must_change_password);
   const hasPassword = Boolean(user.has_password);
   const google = googleEnabled();
-  const result = GOOGLE_RESULT[(await searchParams).google ?? ""];
+  const params = await searchParams;
+  const result = GOOGLE_RESULT[params.google ?? ""];
+  // Back from "Continue with Google" on the sign-up page with an account that is only a client so far.
+  const developerOffer = !user.is_developer && params.developer === "offer";
   const invoiceDetails = user.is_developer
     ? await get<SavedDetails>(
         "SELECT business_name, contact_email, invoice_address, tax_id, payment_link, payment_note FROM users WHERE id = ?",
@@ -50,7 +55,32 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           {result.text}
         </p>
       )}
+      {developerOffer && (
+        <p role="status" className="mb-6 border-2 border-signal bg-signal/10 px-4 py-3 font-semibold">
+          You already have an account here as a client, so we signed you in to it. To run your own projects too, turn on the
+          developer side below.
+        </p>
+      )}
       <div className="grid gap-6 grid-cols-1 lg:grid-cols-2">
+        {!user.is_developer && !setup && (
+          <div id="developer" className={developerOffer ? "scroll-mt-6 lg:col-span-2" : "scroll-mt-6"}>
+            <Section title="Developer side">
+              <StatefulForm action={becomeDeveloper} submit={<Submit pendingText="Turning on…">Turn on the developer side</Submit>}>
+                <p className="text-sm text-ink-2">
+                  Run your own client projects from this account: invite clients, ship work, send invoices. Your projects with your
+                  developers stay as they are, and a switch takes you between the two sides.
+                </p>
+                <label className="flex items-start gap-3 text-sm">
+                  <input name="terms" type="checkbox" required className="mt-1 size-4 shrink-0 accent-[var(--signal)]" />
+                  <span>
+                    I agree to the <Link href="/terms" target="_blank" className="font-semibold underline underline-offset-2">terms</Link>{" "}
+                    for developers.
+                  </span>
+                </label>
+              </StatefulForm>
+            </Section>
+          </div>
+        )}
         <Section title="Profile">
           <StatefulForm action={updateProfile} submit={<Submit>Save profile</Submit>}>
             <label className="field">
