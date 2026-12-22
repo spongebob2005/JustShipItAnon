@@ -247,7 +247,7 @@ src/
     └── email.ts                 email template, Brevo / Gmail / Resend senders
 scripts/                         security-check, security-attack, stress-test, upgrade-check
 .github/workflows/checks.yml     the checks run on every push (required before production goes live)
-public/brand/                    logo, mark and social image (SVG and PNG)
+public/brand/                    logo and mark (SVG)
 ```
 
 ## Security
