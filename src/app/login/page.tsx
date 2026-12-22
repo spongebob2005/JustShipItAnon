@@ -62,7 +62,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
       <p className="mt-10 border-t-2 border-line pt-5 text-sm text-ink-2">
         New here?{" "}
-        <Link href="/signup" className="font-semibold underline underline-offset-2 hover:text-signal">Create a developer account</Link>.
+        <Link href="/signup" className="font-semibold underline underline-offset-2 hover:text-signal-text">Create a developer account</Link>.
         Clients get an invite from their developer.
       </p>
     </AuthFrame>

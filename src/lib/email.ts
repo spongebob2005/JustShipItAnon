@@ -76,7 +76,7 @@ export function renderEmail(opts: {
 <h1 style="margin:0 0 16px;font-size:22px;line-height:1.25;text-transform:uppercase">${esc(heading)}</h1>
 ${paragraphs.map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#3b3833">${esc(p)}</p>`).join("")}
 ${quote ? `<blockquote style="margin:16px 0;padding:10px 14px;border-left:4px solid #ff4f00;background:#f2eee4;font-size:14px;line-height:1.5;white-space:pre-line">${esc(quote)}</blockquote>` : ""}
-${cta ? `<p style="margin:22px 0 4px"><a href="${esc(cta.url)}" style="display:inline-block;background:#ff4f00;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 20px;border:2px solid #141311">${esc(cta.label)} &rarr;</a></p>` : ""}
+${cta ? `<p style="margin:22px 0 4px"><a href="${esc(cta.url)}" style="display:inline-block;background:#ff4f00;color:#141311;text-decoration:none;font-weight:700;font-size:15px;padding:12px 20px;border:2px solid #141311">${esc(cta.label)} &rarr;</a></p>` : ""}
 </td></tr>
 <tr><td style="padding:14px 24px;border-top:2px solid #141311;font-size:12px;color:#77716a">Sent by JustShipItAnon.</td></tr>
 </table></td></tr></table></body></html>`;

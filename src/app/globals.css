@@ -17,13 +17,16 @@
   --card: light-dark(#fbf9f4, #201e1a);
   --ink: light-dark(#141311, #f2eee4);
   --ink-2: light-dark(#3b3833, #d3cdc1);
-  --muted: light-dark(#77716a, #9d968a);
+  --muted: light-dark(#69635c, #9d968a);
   --line: light-dark(#d6cfbf, #3a3630);
+  /* Orange is a fill. White on it, or orange words on paper, are too faint to read: words on orange
+     use --signal-ink, and orange words use --signal-text (a burnt orange on paper). */
   --signal: #ff4f00;
-  --signal-ink: #ffffff;
-  --good: light-dark(#1f7a4d, #4cc38a);
-  --warn: light-dark(#b26a00, #e5a54b);
-  --bad: light-dark(#c0332b, #f0756c);
+  --signal-ink: #141311;
+  --signal-text: light-dark(#b83800, #ff4f00);
+  --good: light-dark(#1b6f45, #4cc38a);
+  --warn: light-dark(#8f5500, #e5a54b);
+  --bad: light-dark(#b42d26, #f0756c);
   --info: light-dark(#2457c5, #7aa2ff);
 }
 
@@ -48,11 +51,12 @@
   --card: #fbf9f4;
   --ink: #141311;
   --ink-2: #3b3833;
-  --muted: #77716a;
+  --muted: #69635c;
+  --signal-text: var(--signal);
   --line: #d6cfbf;
-  --good: #1f7a4d;
-  --warn: #b26a00;
-  --bad: #c0332b;
+  --good: #1b6f45;
+  --warn: #8f5500;
+  --bad: #b42d26;
   --info: #2457c5;
 }
 
@@ -75,6 +79,8 @@
   --color-muted: var(--muted);
   --color-line: var(--line);
   --color-signal: var(--signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-signal-text: var(--signal-text);
   --color-good: var(--good);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
@@ -199,13 +205,13 @@ body {
 .btn-ghost:active {
   box-shadow: none;
   transform: none;
-  color: var(--signal);
+  color: var(--signal-text);
 }
 @media (hover: hover) and (pointer: fine) {
   .btn-ghost:hover {
     box-shadow: none;
     transform: none;
-    color: var(--signal);
+    color: var(--signal-text);
   }
 }
 
@@ -272,8 +278,10 @@ textarea.input {
   border-collapse: collapse;
   font-size: 0.9rem;
 }
-.table th {
+.table th:not(.text-right) {
   text-align: left;
+}
+.table th {
   font-family: var(--font-mono);
   font-size: 0.68rem;
   letter-spacing: 0.08em;
@@ -290,6 +298,27 @@ textarea.input {
 }
 .table tr:last-child td {
   border-bottom: 0;
+}
+
+/* A row that scrolls sideways. A shadow sits on whichever edge has more to see, and goes at the end. */
+.scroll-x {
+  --edge: var(--paper);
+  --shade: light-dark(rgb(20 19 17 / 0.28), rgb(242 238 228 / 0.28));
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--edge) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--edge) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, var(--shade), transparent) left / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--shade), transparent) right / 0.75rem 100% no-repeat scroll,
+    var(--edge);
+}
+.card.scroll-x,
+.card .scroll-x,
+.bg-card .scroll-x {
+  --edge: var(--card);
+}
+.band .scroll-x {
+  background: none;
 }
 
 .marquee {

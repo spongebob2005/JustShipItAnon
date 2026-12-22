@@ -14,7 +14,7 @@ export default async function ResetPage({ searchParams }: { searchParams: Promis
     return (
       <AuthFrame title="Link expired" intro="This link has expired or was already used.">
         <p className="mt-6 text-sm text-ink-2">
-          <Link href="/forgot" className="font-semibold underline underline-offset-2 hover:text-signal">Ask for a new link</Link>. Each one
+          <Link href="/forgot" className="font-semibold underline underline-offset-2 hover:text-signal-text">Ask for a new link</Link>. Each one
           works once, for an hour.
         </p>
       </AuthFrame>

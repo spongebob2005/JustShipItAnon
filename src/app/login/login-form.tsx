@@ -43,7 +43,7 @@ export function LoginForm({ next }: { next: string }) {
       <label className="field">
         <span className="flex items-baseline justify-between gap-3">
           <span className="label">Password</span>
-          <Link href="/forgot" className="text-xs font-semibold underline underline-offset-2 hover:text-signal">Forgot password?</Link>
+          <Link href="/forgot" className="text-xs font-semibold underline underline-offset-2 hover:text-signal-text">Forgot password?</Link>
         </span>
         <input name="password" type="password" required autoComplete="current-password" className="input" />
       </label>

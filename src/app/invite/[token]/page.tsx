@@ -18,7 +18,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       <AuthFrame title="Invite not valid" intro="This invite has expired, was cancelled or was already used.">
         <p className="mt-6 text-sm text-ink-2">
           Ask your developer to send a new one. Already accepted it?{" "}
-          <Link href="/login" className="font-semibold underline underline-offset-2 hover:text-signal">Sign in</Link>.
+          <Link href="/login" className="font-semibold underline underline-offset-2 hover:text-signal-text">Sign in</Link>.
         </p>
       </AuthFrame>
     );

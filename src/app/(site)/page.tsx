@@ -31,7 +31,7 @@ function Hero() {
           <h1 className="display text-[clamp(2.15rem,9.6vw,4.75rem)] lg:text-[clamp(2.6rem,5.6vw,4.75rem)]">
             <span className="rise block" style={{ animationDelay: "60ms" }}>{a}.</span>
             <span className="rise block" style={{ animationDelay: "140ms" }}>{b}.</span>
-            <span className="rise block text-signal" style={{ animationDelay: "220ms" }}>{c}.</span>
+            <span className="rise block text-signal-text" style={{ animationDelay: "220ms" }}>{c}.</span>
           </h1>
           <p className="rise mt-8 max-w-xl text-lg text-ink-2" style={{ animationDelay: "320ms" }}>{site.pitch}</p>
           <div className="rise mt-10 flex flex-wrap gap-4" style={{ animationDelay: "400ms" }}>
@@ -39,7 +39,7 @@ function Hero() {
             <Link href="/#how" className="btn px-6 py-3 text-base">How it works</Link>
           </div>
           <p className="rise mt-6 max-w-xl text-sm text-muted" style={{ animationDelay: "460ms" }}>
-            {site.clientsNote} <Link href="/login" className="font-semibold text-ink underline underline-offset-2 hover:text-signal">Sign in</Link>
+            {site.clientsNote} <Link href="/login" className="font-semibold text-ink underline underline-offset-2 hover:text-signal-text">Sign in</Link>
           </p>
         </div>
         <ShippingLabel />
@@ -62,7 +62,7 @@ function ShippingLabel() {
             <p className="label">Tracking no.</p>
             <p className="display mt-1 text-2xl">JSI-0042</p>
           </div>
-          <div className="bg-signal px-2 py-1 font-mono text-xs font-bold text-white">PRIORITY</div>
+          <div className="bg-signal px-2 py-1 font-mono text-xs font-bold text-signal-ink">PRIORITY</div>
         </div>
         <div className="grid grid-cols-2 border-b-2 border-ink">
           <div className="border-r-2 border-ink p-4">
@@ -79,13 +79,13 @@ function ShippingLabel() {
             <li key={s} className="flex items-center gap-3 text-sm">
               <span
                 className={`grid size-5 place-items-center border-2 border-ink text-[10px] font-bold ${
-                  i < current ? "bg-ink text-paper" : i === current ? "bg-signal text-white" : "bg-card"
+                  i < current ? "bg-ink text-paper" : i === current ? "bg-signal text-signal-ink" : "bg-card"
                 }`}
               >
                 {i < current ? "✓" : i + 1}
               </span>
               <span className={i > current ? "text-muted" : "font-semibold"}>{s}</span>
-              {i === current && <span className="label ml-auto flex items-center gap-1 !text-signal"><span className="pulse-dot size-1.5 bg-signal" />in progress</span>}
+              {i === current && <span className="label ml-auto flex items-center gap-1 !text-signal-text"><span className="pulse-dot size-1.5 bg-signal" />in progress</span>}
             </li>
           ))}
         </ol>
@@ -113,7 +113,7 @@ function Ticker() {
       <div className="marquee">
         {items.map((t, i) => (
           <span key={i} className="display flex items-center gap-6 px-6 text-sm">
-            {t} <span className="text-signal">✦</span>
+            {t} <span className="text-signal-text">✦</span>
           </span>
         ))}
       </div>
@@ -142,7 +142,7 @@ function Features() {
       <div className="grid border-l-2 border-t-2 border-ink grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
         {site.features.map((s) => (
           <article key={s.code} className="group border-b-2 border-r-2 border-ink bg-card p-6 transition-colors hover:bg-ink hover:text-paper">
-            <p className="label group-hover:!text-signal">{s.code}</p>
+            <p className="label group-hover:!text-paper">{s.code}</p>
             <h3 className="mt-6 text-xl font-bold">{s.title}</h3>
             <p className="mt-2 text-sm text-ink-2 group-hover:text-paper/75">{s.body}</p>
           </article>
@@ -163,7 +163,7 @@ function Steps() {
           <div className="absolute left-0 right-0 top-5 hidden h-0.5 bg-ink md:block" aria-hidden />
           {site.steps.map((p, i) => (
             <li key={p.step} className="relative">
-              <span className={`relative grid size-10 place-items-center border-2 border-ink font-mono text-sm font-bold ${i === site.steps.length - 1 ? "bg-signal text-white" : "bg-card"}`}>
+              <span className={`relative grid size-10 place-items-center border-2 border-ink font-mono text-sm font-bold ${i === site.steps.length - 1 ? "bg-signal text-signal-ink" : "bg-card"}`}>
                 {String(i + 1).padStart(2, "0")}
               </span>
               <h3 className="display mt-5 text-xl">{p.step}</h3>
@@ -258,14 +258,14 @@ function Money() {
     <section className="band border-y-2 border-ink bg-ink text-paper">
       <div className="mx-auto max-w-7xl px-5 py-24">
         <div id="money" className="mb-12 scroll-mt-24">
-          <p className="label mb-3 !text-paper/50">{"// "}Getting paid</p>
+          <p className="label mb-3 !text-paper/65">{"// "}Getting paid</p>
           <h2 className="display text-4xl sm:text-5xl">{site.money.title}</h2>
         </div>
         <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
           {(plansEnabled() ? [...site.money.points.slice(0, 2), site.withPlans.moneyPoint] : site.money.points).map((p, i) => (
-            <article key={p.title} className={`flex flex-col border-2 p-6 ${i === 1 ? "border-signal bg-signal text-white" : "border-paper/30"}`}>
+            <article key={p.title} className={`flex flex-col border-2 p-6 ${i === 1 ? "border-signal bg-signal text-signal-ink" : "border-paper/30"}`}>
               <h3 className="display text-2xl">{p.title}</h3>
-              <p className={`mt-4 text-sm ${i === 1 ? "text-white/90" : "text-paper/70"}`}>{p.body}</p>
+              <p className={`mt-4 text-sm ${i === 1 ? "" : "text-paper/70"}`}>{p.body}</p>
             </article>
           ))}
         </div>
@@ -315,7 +315,7 @@ function Faq() {
           <details key={f.q} className="group border-b-2 border-ink">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-lg font-bold">
               {f.q}
-              <span className="grid size-7 shrink-0 place-items-center border-2 border-ink font-mono transition-transform group-open:rotate-45 group-open:bg-signal group-open:text-white">+</span>
+              <span className="grid size-7 shrink-0 place-items-center border-2 border-ink font-mono transition-transform group-open:rotate-45 group-open:bg-signal group-open:text-signal-ink">+</span>
             </summary>
             <p className="pb-6 pr-12 text-ink-2">{f.a}</p>
           </details>
@@ -331,7 +331,7 @@ function Cta() {
       <div className="mx-auto flex max-w-7xl flex-col items-start gap-8 px-5 py-24 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="display max-w-3xl text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
-            Your next client project, <span className="text-signal">in one place.</span>
+            Your next client project, <span className="text-signal-text">in one place.</span>
           </h2>
           <p className="mt-6 max-w-xl text-sm text-muted">{site.clientsNote}</p>
         </div>

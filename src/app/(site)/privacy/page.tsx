@@ -6,7 +6,7 @@ import { plansEnabled } from "@/lib/config";
 export const metadata: Metadata = { title: "Privacy notice" };
 
 const CONTACT = site.email;
-const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal">{CONTACT}</a>;
+const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal-text">{CONTACT}</a>;
 
 /** Only while paid plans are on: before that, Dodo gets nothing from us. */
 function DodoPayments() {

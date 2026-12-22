@@ -20,7 +20,7 @@ export default function ForgotPage() {
         </label>
       </StatefulForm>
       <p className="mt-10 border-t-2 border-line pt-5 text-sm text-ink-2">
-        Remembered it? <Link href="/login" className="font-semibold underline underline-offset-2 hover:text-signal">Sign in</Link>.
+        Remembered it? <Link href="/login" className="font-semibold underline underline-offset-2 hover:text-signal-text">Sign in</Link>.
       </p>
     </AuthFrame>
   );

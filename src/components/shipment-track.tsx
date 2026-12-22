@@ -11,7 +11,7 @@ export function ShipmentTrack({ stops, size = "full", dark = false }: { stops: S
   if (stops.length === 0) return null;
   const current = stops.findIndex((s) => !s.done);
   const ink = dark ? "var(--paper)" : "var(--ink)";
-  const faded = dark ? "color-mix(in srgb, var(--paper) 45%, transparent)" : "var(--muted)";
+  const faded = dark ? "color-mix(in srgb, var(--paper) 65%, transparent)" : "var(--muted)";
   const full = size === "full";
 
   const segment = (travelled: boolean) => ({
@@ -19,7 +19,7 @@ export function ShipmentTrack({ stops, size = "full", dark = false }: { stops: S
   });
 
   return (
-    <div className={full ? "relative -mx-1 overflow-x-auto px-1 pb-1" : ""}>
+    <div className={full ? "scroll-x relative -mx-1 px-1 pb-1" : ""} {...(full && !dark && { tabIndex: 0, role: "group", "aria-label": "Milestone route" })}>
       <ol className="flex" style={full ? { minWidth: `${stops.length * 5.5}rem` } : undefined}>
         {stops.map((s, i) => {
           const state = s.done ? "done" : i === current ? "current" : "upcoming";
@@ -44,7 +44,7 @@ export function ShipmentTrack({ stops, size = "full", dark = false }: { stops: S
               {full && (
                 <div className="mt-2 px-1 text-center" aria-hidden>
                   <p
-                    className={`truncate text-xs font-semibold ${state === "current" ? "text-signal" : ""}`}
+                    className={`truncate text-xs font-semibold ${state === "current" ? "text-signal-text" : ""}`}
                     style={state === "upcoming" ? { color: faded } : undefined}
                     title={s.title}
                   >

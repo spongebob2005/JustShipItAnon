@@ -17,7 +17,7 @@ export function LegalPage({
       <div className="mx-auto max-w-3xl px-5 py-16 lg:py-24">
         <p className="label mb-4">{"// "}Last updated {updated}</p>
         <h1 className="display text-4xl min-[22.5rem]:text-5xl sm:text-6xl">
-          {title} <span className="text-signal">{accent}</span>
+          {title} <span className="text-signal-text">{accent}</span>
         </h1>
         <p className="mt-6 text-lg text-ink-2">{lead}</p>
         <div className="mt-12 space-y-10">

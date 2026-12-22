@@ -6,7 +6,7 @@ export function Logo({ href = "/", invert = false }: { href?: string; invert?: b
     <Link href={href} className="group inline-flex items-center gap-2" aria-label="JustShipItAnon home">
       <Mark className={`size-8 transition-transform group-hover:-rotate-6 ${invert ? "outline-2 outline-paper" : ""}`} />
       <span className={`display text-[0.8rem] sm:text-[0.95rem] ${invert ? "text-paper" : ""}`}>
-        JustShipIt<span className="text-signal">/</span>Anon
+        JustShipIt<span className="text-signal-text">/</span>Anon
       </span>
     </Link>
   );
@@ -30,9 +30,9 @@ export function Badge({ tone, children }: { tone: Tone; children: React.ReactNod
   return <span className={`badge tone-${tone}`}>{children}</span>;
 }
 
-export function Progress({ value, className = "" }: { value: number; className?: string }) {
+export function Progress({ value, label = "Milestones done", className = "" }: { value: number; label?: string; className?: string }) {
   return (
-    <div className={`h-2.5 w-full border-2 border-ink bg-card ${className}`} role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
+    <div className={`h-2.5 w-full border-2 border-ink bg-card ${className}`} role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
       <div className="h-full bg-signal transition-[width] duration-500" style={{ width: `${value}%` }} />
     </div>
   );
@@ -64,10 +64,10 @@ export function Section({ title, aside, children, className = "" }: { title: str
 
 export function Stat({ label, value, hint, accent = false }: { label: string; value: React.ReactNode; hint?: string; accent?: boolean }) {
   return (
-    <div className={`card p-4 ${accent ? "!bg-signal text-white" : ""}`}>
-      <p className={`label ${accent ? "!text-white/80" : ""}`}>{label}</p>
+    <div className={`card p-4 ${accent ? "!bg-signal text-signal-ink" : ""}`}>
+      <p className={`label ${accent ? "!text-signal-ink" : ""}`}>{label}</p>
       <p className="display mt-3 text-3xl">{value}</p>
-      {hint && <p className={`mt-1 text-xs ${accent ? "text-white/80" : "text-muted"}`}>{hint}</p>}
+      {hint && <p className={`mt-1 text-xs ${accent ? "" : "text-muted"}`}>{hint}</p>}
     </div>
   );
 }
