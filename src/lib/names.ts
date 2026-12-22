@@ -1,4 +1,4 @@
-import { CONFUSABLE_PAIRS } from "./confusables";
+import { CONFUSABLES } from "./confusables";
 
 /**
  * Names people choose (profile name, business name) end up as the sender name on emails and the
@@ -8,11 +8,11 @@ import { CONFUSABLE_PAIRS } from "./confusables";
 /** NFKC-normalised, with control, format and bidi characters (zero-width, right-to-left marks…) removed. */
 export const plainName = (name: string) => name.normalize("NFKC").replace(/\p{C}/gu, "").replace(/\s+/g, " ").trim();
 
-/** Unicode's list of characters that look like a Latin letter, digit or symbol (UTS #39), as a map. */
+/** Unicode's list of characters that look like Latin letters, a digit or a symbol (UTS #39), as a map. */
 const CONFUSABLE = new Map<string, string>();
-{
-  const chars = Array.from(CONFUSABLE_PAIRS);
-  for (let i = 0; i + 1 < chars.length; i += 2) CONFUSABLE.set(chars[i], chars[i + 1]);
+for (const pair of CONFUSABLES.split(" ")) {
+  const [ch, ...seen] = Array.from(pair);
+  CONFUSABLE.set(ch, seen.join(""));
 }
 
 /**
@@ -31,46 +31,72 @@ const LOOKALIKES: Record<string, string> = {
   // Lisu (shaped like Latin capitals)
   "ꓙ": "j", "ꓴ": "u", "ꓢ": "s", "ꓔ": "t", "ꓧ": "h", "ꓲ": "i", "ꓑ": "p", "ꓮ": "a", "ꓠ": "n", "ꓳ": "o", "ꓚ": "c", "ꓰ": "e",
   // Latin letters with strokes and hooks that don't come apart under NFKD
-  ħ: "h", ŧ: "t", ƫ: "t", ƭ: "t", ɨ: "i", ɉ: "j", ʝ: "j", ʂ: "s", ʉ: "u", ᵽ: "p", ƥ: "p", ɦ: "h",
+  ħ: "h", ŧ: "t", ƫ: "t", ƭ: "t", ɨ: "i", ɉ: "j", ʝ: "j", ʂ: "s", ʉ: "u", ᵽ: "p", ƥ: "p", ɦ: "h", ʈ: "t", ƈ: "c", ɗ: "d",
   "ꭻ": "j", "ꮪ": "s", "ꮋ": "h", "ꭲ": "t", "ꮲ": "p", "ꮖ": "i", "ꭵ": "i", "ꮮ": "l", "ꮜ": "u",
 };
 
 /** What can stand for each letter of the name: the letter, or a digit or symbol that looks like it. */
 const SHAPES: Record<string, string> = { j: "j", u: "u", s: "s5$", h: "h", i: "il1|!", p: "p", t: "t7+" };
-const esc = (c: string) => c.replace(/[\\\]^-]/g, "\\$&");
-/** Marks a disguised letter. A private-use character: plainName strips those, so a name can't contain one. */
+const PLATFORM = "justshipit";
+
+/** A letter that's been disguised (it isn't a-z, in a word that has a-z letters): it can stand for any letter. */
 const ANY = "\uE000";
-/** Marks a non-ASCII stroke ("ǀ", "ⵏ"…): it can pass for an i or l, or for a separator like "|". Private-use too. */
+/** A non-ASCII stroke ("ǀ", "ⵏ"…): it can pass for an i or l, or for a separator like "|". */
 const STROKE = "\uE001";
-/**
- * Each letter in turn, as itself, a lookalike or a disguised letter (ANY), with anything but a plain
- * letter allowed in between (a disguised letter too: "ǀ" can pass for a separator as well as an "l").
- * Names are at most a few hundred characters, so the backtracking stays small.
- */
-const PLATFORM_PATTERN = new RegExp(Array.from("justshipit", (c) => `[${esc(SHAPES[c])}${ANY}${c === "i" ? STROKE : ""}]`).join("[^a-z]*"));
+// Both are private-use characters: plainName strips those, so a name can't contain one.
+
+/** A character as a reader sees it. `soft`: it came from a symbol, so it can also be read as a gap. */
+type Seen = { c: string; soft: boolean };
+const isLetter = (ch: string) => /\p{L}/u.test(ch);
+const SHAPE_CHARS = Object.values(SHAPES).join("");
 
 /** One character as a reader sees it: plain ASCII lowercased, anything else through the lookalike lists. */
-function fold(ch: string) {
-  if (/^[\x00-\x7f]$/.test(ch)) return ch.toLowerCase();
-  const seen = CONFUSABLE.get(ch) ?? CONFUSABLE.get(ch.toLowerCase()) ?? LOOKALIKES[ch.toLowerCase()] ?? ch.toLowerCase();
-  return /^[l1|!]$/.test(seen) ? STROKE : seen;
+function fold(ch: string): Seen[] {
+  if (/^[\x00-\x7f]$/.test(ch)) return [{ c: ch.toLowerCase(), soft: false }];
+  const lower = ch.toLowerCase();
+  const seen = CONFUSABLE.get(ch) ?? CONFUSABLE.get(lower) ?? LOOKALIKES[lower];
+  if (seen === undefined) return [{ c: lower, soft: false }];
+  // Strokes ("ǀ", "‖"…) pass for i or l, or for a separator like "|".
+  if (/^[l1|!]+$/.test(seen)) return Array.from(seen, () => ({ c: STROKE, soft: true }));
+  if (/^[a-z]+$/.test(seen)) return Array.from(seen, (c) => ({ c, soft: !isLetter(ch) }));
+  // Looks like a digit or symbol: keep it if it can stand for a letter here ("ƽ" → "5" → s).
+  if (SHAPE_CHARS.includes(seen)) return [{ c: seen, soft: true }];
+  return [{ c: isLetter(ch) ? ANY : seen, soft: true }];
 }
 
-/** The name as a reader would see it: lowercase, accents gone, lookalike letters turned Latin. */
-function readerForm(name: string) {
+/** The name as a reader would see it: accents gone, lookalikes turned Latin, disguised letters marked. */
+function readerForm(name: string): Seen[] {
   const plain = plainName(name).normalize("NFKD").replace(/\p{M}/gu, "");
-  return plain
-    .split(/(\s+)/)
-    .map((word) => {
-      const folded = Array.from(word, fold);
-      // In a word with plain a-z letters, any other letter left over is a disguise: it can stand for anything.
-      const latin = folded.some((ch) => /[a-z]/.test(ch));
-      return folded.map((ch) => (latin && /\p{L}/u.test(ch) && !/[a-z]/.test(ch) ? ANY : ch)).join("");
-    })
-    .join("");
+  return plain.split(/(\s+)/).flatMap((word) => {
+    const folded = Array.from(word).flatMap(fold);
+    // In a word with a-z letters (or strokes that pass for them), any other letter is a disguise.
+    const latin = folded.some(({ c }) => /[a-z]/.test(c) || c === STROKE);
+    return folded.map((x) => (latin && isLetter(x.c) && !/[a-z]/.test(x.c) ? { c: ANY, soft: true } : x));
+  });
 }
 
-/** Does the name contain the platform's name, however it's spaced, cased, punctuated, accented or spelled with lookalikes? */
-export const mentionsPlatform = (name: string) => PLATFORM_PATTERN.test(readerForm(name));
+const stands = (ch: string, letter: string) => ch === ANY || SHAPES[letter].includes(ch) || (letter === "i" && ch === STROKE);
+
+/**
+ * Does the name contain the platform's name, however it's spaced, cased, punctuated, accented or spelled
+ * with lookalikes? Reads the name once, tracking how much of "justshipit" each starting point has spelled:
+ * a character that can stand for the next letter moves on, anything but a plain letter may sit in between.
+ * Linear in the name's length, whatever it contains.
+ */
+export function mentionsPlatform(name: string) {
+  let reached = new Set<number>([0]);
+  for (const { c, soft } of readerForm(name)) {
+    const next = new Set<number>([0]);
+    for (const k of reached) {
+      if (stands(c, PLATFORM[k])) {
+        if (k + 1 === PLATFORM.length) return true;
+        next.add(k + 1);
+      }
+      if (k > 0 && (soft || !/[a-z]/.test(c))) next.add(k); // a gap
+    }
+    reached = next;
+  }
+  return false;
+}
 
 export const PLATFORM_NAME_ERROR = "Choose a name that isn't JustShipItAnon's: clients would take it for the site itself.";
