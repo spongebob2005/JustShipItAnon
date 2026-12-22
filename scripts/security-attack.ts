@@ -4,11 +4,13 @@
  *   npm run security:attack      # builds, then runs this
  *
  * Starts `next start` on a spare port with a throwaway database in the OS temp folder (your data/
- * folder and any Turso database are never touched), plays an admin and three clients, tries the
- * things an attacker would, and exits non-zero if any check fails. It never contacts a deployed site.
+ * folder and any Turso database are never touched), plays two developers and their clients, tries the
+ * things an attacker would, and exits non-zero if any check fails. It never contacts a deployed site,
+ * or Google: a stand-in on the next port plays Google's sign-in.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -22,6 +24,37 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "jsia-attack-"));
 const DB_PATH = path.join(TMP, "attack.db");
 const DEV = { email: "dev@attack.test", pw: "Dev-pass-one-123" };
 const DEV2 = { email: "eve@attack.test", pw: "Dev-pass-two-123" };
+
+/* ------------------------------------------------------------ stand-in Google */
+
+// Google's two endpoints, faked: /auth sends the browser straight back with a code for `googleNext`,
+// /token turns that code into an ID token. The app trusts the token endpoint (see src/lib/google.ts),
+// so this tests everything the app does with a Google identity, without Google.
+type GoogleWho = { sub: string; email: string; name: string; email_verified: boolean };
+const GOOGLE_PORT = PORT + 1;
+const GOOGLE = `http://localhost:${GOOGLE_PORT}`;
+let googleNext: GoogleWho = { sub: "g-0", email: "nobody@attack.test", name: "Nobody", email_verified: true };
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const fakeGoogle = http
+  .createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", GOOGLE);
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (url.pathname === "/auth") {
+      const code = b64({ ...googleNext, nonce: url.searchParams.get("nonce") });
+      res.writeHead(302, { Location: `${url.searchParams.get("redirect_uri")}?code=${code}&state=${url.searchParams.get("state")}` });
+      return res.end();
+    }
+    if (url.pathname === "/token") {
+      const claims = JSON.parse(Buffer.from(new URLSearchParams(body).get("code") ?? "", "base64url").toString() || "{}");
+      const exp = Math.floor(Date.now() / 1000) + 300;
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ id_token: [b64({ alg: "none" }), b64({ ...claims, iss: "https://accounts.google.com", aud: "attack-client", exp }), "x"].join(".") }));
+    }
+    res.writeHead(404);
+    res.end();
+  })
+  .listen(GOOGLE_PORT);
 
 /* ------------------------------------------------------------ tiny browser */
 
@@ -96,6 +129,16 @@ const login = (email: string, password: string, jar = new Jar()) =>
 const errorOf = (r: Reply) => r.text.match(/"error":"([^"]+)"/)?.[1] ?? "";
 const messageOf = (r: Reply) => r.text.match(/"message":"([^"]+)"/)?.[1] ?? "";
 
+/** "Continue with Google" from `start`, as `who`: follows the hops and returns where the app lands. */
+async function viaGoogle(start: string, who: GoogleWho, jar = new Jar()) {
+  googleNext = who;
+  const first = await page(start, jar);
+  if (!first.location?.startsWith(GOOGLE)) return { jar, location: first.location ?? "" };
+  const back = (await fetch(first.location, { redirect: "manual" })).headers.get("location") ?? "";
+  const done = await page(back.replace(BASE, ""), jar);
+  return { jar, location: done.location ?? "" };
+}
+
 /* ------------------------------------------------------------ reporting */
 
 let failures = 0;
@@ -123,7 +166,10 @@ const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/
     GMAIL_ADDRESS: "",
     GMAIL_APP_PASSWORD: "",
     DODO_PAYMENTS_API_KEY: "",
-    GOOGLE_CLIENT_ID: "",
+    GOOGLE_CLIENT_ID: "attack-client",
+    GOOGLE_CLIENT_SECRET: "attack-secret",
+    GOOGLE_OAUTH_AUTHORIZE_URL: `${GOOGLE}/auth`,
+    GOOGLE_OAUTH_TOKEN_URL: `${GOOGLE}/token`,
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -132,6 +178,7 @@ server.stdout.on("data", (d) => (serverLog += d));
 server.stderr.on("data", (d) => (serverLog += d));
 const stop = () => {
   server.kill();
+  fakeGoogle.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 };
 
@@ -400,6 +447,8 @@ async function main() {
     check((await page(`/invite/${ginaToken}`)).status === 200, "the invite link opens");
     const noTerms = await act("acceptInvite", { token: ginaToken, name: "Gina", password: "Gina-pass-12345" }, { page: `/invite/${ginaToken}`, withState: true });
     check(/terms/i.test(errorOf(noTerms)) && !q("SELECT id FROM users WHERE email = 'gina@attack.test'"), "accepting as a new account needs the terms", errorOf(noTerms));
+    const posing = await act("acceptInvite", { token: ginaToken, name: "\u0408ust \u0405hip \u0406t Support", password: "Gina-pass-12345", terms: "on" }, { page: `/invite/${ginaToken}`, withState: true });
+    check(/JustShipItAnon/.test(errorOf(posing)) && !q("SELECT id FROM users WHERE email = 'gina@attack.test'"), "a new client can't take a name that passes for the site", errorOf(posing));
     const gJar = new Jar();
     const g = await act("acceptInvite", { token: ginaToken, name: "Gina", password: "Gina-pass-12345", terms: "on" }, { jar: gJar, page: `/invite/${ginaToken}`, withState: true });
     const gina = q("SELECT id, is_developer, email_verified_at, terms_accepted_at FROM users WHERE email = 'gina@attack.test'");
@@ -546,6 +595,144 @@ async function main() {
     await act("deleteInvoice", { id: unpaid }, { jar: admin, page: page_ });
     const logged = q<{ n: number }>("SELECT COUNT(*) AS n FROM activity WHERE project_id = ? AND message LIKE ?", pid, "%deleted%Mistake%").n;
     check(!state(unpaid) && Number(logged) === 1, "deleting an unpaid invoice works and leaves an entry on the timeline", `exists: ${Boolean(state(unpaid))}, entries: ${logged}`);
+  }
+
+  /* ---------- a client with two developers ---------- */
+  section("A client shared by two developers");
+  {
+    write("INSERT INTO developer_clients (developer_id, client_id, created_at) VALUES (?, ?, ?)", dev2Id, A.id, Date.now());
+    await act("createProject", { name: "Eve for Alice", client_id: A.id, status: "building" }, { jar: E.jar, page: "/studio/projects/new" });
+    const evePid = Number(q("SELECT id FROM projects WHERE name = 'Eve for Alice'")?.id);
+    check(Number(q("SELECT developer_id AS d FROM projects WHERE id = ?", evePid)?.d) === dev2Id, "eve can open a project for a client she shares with dana");
+    const portal = (await page("/portal", A.jar)).text;
+    check(portal.includes("Alice site") && portal.includes("Eve for Alice"), "alice's portal shows her projects with both developers");
+    check(!(await page("/studio", E.jar)).text.includes("Alice site"), "eve still can't see dana's project for their shared client");
+    check(!(await page("/studio", admin)).text.includes("Eve for Alice"), "dana can't see eve's project for their shared client");
+    check((await page(`/studio/projects/${evePid}`, admin)).status === 404, "dana can't open eve's project for their shared client");
+  }
+
+  /* ---------- invoice details ---------- */
+  section("Invoice details and getting paid");
+  {
+    const details = (extra: Record<string, string> = {}) => ({
+      business_name: "Dana Builds", contact_email: "", invoice_address: "", tax_id: "", payment_link: "https://pay.example/dana", payment_note: "", ...extra,
+    });
+    const saved = () => q("SELECT business_name AS b, payment_link AS l, contact_email AS c FROM users WHERE id = ?", devId);
+    const noPw = await act("updateInvoiceDetails", details(), { jar: admin, page: "/account", withState: true });
+    check(!saved().l && /password/i.test(errorOf(noPw)), "changing invoice details needs the current password", errorOf(noPw));
+    const wrong = await act("updateInvoiceDetails", details({ password: "not-it-123" }), { jar: admin, page: "/account", withState: true });
+    check(!saved().l, "a wrong password changes nothing", errorOf(wrong));
+    for (const bad of ["javascript:alert(1)", "http://pay.example/dana", "https://user:pw@pay.example/"]) {
+      await act("updateInvoiceDetails", details({ payment_link: bad, password: DEV.pw }), { jar: admin, page: "/account", withState: true });
+      check(!saved().l, `a payment link like ${bad.split(":")[0]}:… is refused`);
+    }
+    const sneaky = await act("updateInvoiceDetails", details({ business_name: "JustShipIt Anon Billing", password: DEV.pw }), { jar: admin, page: "/account", withState: true });
+    check(!saved().b, "a business name that passes for the site is refused", errorOf(sneaky));
+    for (const lookalike of ["JustShipIt\u0410non", "Ju$t Shipl7 Billing", "J\u00fast Sh\u00edp \u00cdt", "Just|ShipIt", "Just+Ship+It", "Just*ShipIt", "Just\u01c0ShipIt", "JU\u01a7TSHIPIT", "Just\u2016ShipIt", "\u{1f179}\u{1f184}\u{1f182}\u{1f183}\u{1f182}\u{1f177}\u{1f178}\u{1f17f}\u{1f178}\u{1f183}", "Ju\u00a7t \u00a7hip It", "Ju\u278et \u278eh\u278ap \u278at", "J U \u01bc T S H I P I T", "Jus\u02a6hipIt", "JustShip \u2c92\u2ca6", "\ua4d9\ua4f4\ua4e2\ua4d4 \ua4e2\ua4e7\ua4f2\ua4d1 \ua4f2\ua4d4", "JustS\u0127ipIt", "\u13ab\u13cc\u13da\u13a2 \u13da\u13bb\u13a5\u13e2 \u13a5\u13a2"]) {
+      await act("updateInvoiceDetails", details({ business_name: lookalike, password: DEV.pw }), { jar: admin, page: "/account", withState: true });
+      check(!saved().b, `…also spelled with lookalike letters (${lookalike})`);
+    }
+    const notices = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ? AND subject = 'Your invoice details changed'", DEV.email).n);
+    const noticesBefore = notices();
+    await act("updateInvoiceDetails", details({ password: DEV.pw }), { jar: admin, page: "/account", withState: true });
+    check(saved().l === "https://pay.example/dana", "with the password, an https payment link is saved");
+    await new Promise((r) => setTimeout(r, 500));
+    check(notices() === noticesBefore + 1, "the developer's sign-in address is told their invoice details changed");
+    const invoicePage = (await page(`/invoices/${inv}`, A.jar)).text;
+    check(invoicePage.includes('href="https://pay.example/dana"') && invoicePage.includes("Dana Builds"), "the client's invoice shows the developer as sender, with their payment link");
+    check(!ACTION.payInvoice, "the old online-payment action is gone");
+
+    // Eve saving her own details never touches dana's.
+    await act("updateInvoiceDetails", details({ business_name: "Eve Co", payment_link: "https://pay.example/eve", password: DEV2.pw }), { jar: E.jar, page: "/account", withState: true });
+    check(saved().l === "https://pay.example/dana", "another developer saving their details leaves dana's alone");
+
+    // A contact email is used only once its inbox confirms it.
+    await act("updateInvoiceDetails", details({ contact_email: "dana-desk@attack.test", password: DEV.pw }), { jar: admin, page: "/account", withState: true });
+    check(!saved().c, "a new contact email waits for its confirmation");
+    check(!(await page(`/invoices/${inv}`, A.jar)).text.includes("dana-desk@attack.test"), "an unconfirmed contact email isn't on the invoice");
+    const token = await nextLink("dana-desk@attack.test", "contact");
+    const strangerCopy = await act("confirmContactEmail", { token: token.slice(0, -2) + "xx" }, { page: "/contact", withState: true });
+    check(!saved().c && Boolean(errorOf(strangerCopy)), "a guessed confirmation link does nothing");
+    await act("confirmContactEmail", { token }, { page: "/contact", withState: true });
+    check(saved().c === "dana-desk@attack.test", "the emailed link confirms it");
+    const again = await act("confirmContactEmail", { token }, { page: "/contact", withState: true });
+    check(Boolean(errorOf(again)), "the link works only once");
+    check((await page(`/invoices/${inv}`, A.jar)).text.includes("dana-desk@attack.test"), "once confirmed, the invoice shows it");
+
+    // Emails for the developer still go to the sign-in address, never to the contact email.
+    const toDev = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ? AND subject LIKE 'New message%'", DEV.email).n);
+    const toDesk = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = 'dana-desk@attack.test' AND subject LIKE 'New message%'").n);
+    const before = toDev();
+    await act("postMessage", { project_id: pid, body: "Is the invoice right?" }, { jar: A.jar, page: `/portal/projects/${pid}`, withState: true });
+    await new Promise((r) => setTimeout(r, 500));
+    check(toDev() === before + 1 && toDesk() === 0, "a client's message is emailed to the developer's sign-in address");
+  }
+
+  /* ---------- developer side ---------- */
+  section("A client turning on the developer side");
+  {
+    const isDev = () => Number(q("SELECT is_developer AS d FROM users WHERE id = ?", C.id).d);
+    await act("becomeDeveloper", {}, { jar: C.jar, page: "/account", withState: true });
+    check(isDev() === 0, "not without agreeing to the terms");
+    const r = await act("becomeDeveloper", { terms: "on" }, { jar: C.jar, page: "/account", withState: true });
+    check(isDev() === 1 && /\/studio/.test(r.redirect ?? ""), "with the terms ticked, the account gets the developer side");
+    check((await page("/studio", C.jar)).status === 200, "and can open /studio");
+    check(!(await page("/studio", C.jar)).text.includes("Alice site"), "without seeing anyone else's projects");
+  }
+
+  /* ---------- Google ---------- */
+  section("Google sign-in and sign-up");
+  {
+    const who = (email: string, extra: Partial<GoogleWho> = {}): GoogleWho => ({ sub: `g-${email}`, email, name: "Gina Google", email_verified: true, ...extra });
+    const user = (email: string) => q("SELECT id, is_developer AS d, name, password_hash AS p, google_sub AS g FROM users WHERE email = ?", email);
+
+    const noTerms = await page("/api/auth/google?signup=1");
+    check(/\/signup\?error=terms/.test(noTerms.location ?? ""), "Google sign-up needs the terms ticked first", noTerms.location ?? "");
+    const unknown = await viaGoogle("/api/auth/google", who("stranger@attack.test"));
+    check(/error=google_no_account/.test(unknown.location) && !user("stranger@attack.test"), "plain Google sign-in never creates an account", unknown.location);
+    const unverified = await viaGoogle("/api/auth/google?signup=1&terms=1", who("unchecked@attack.test", { email_verified: false }));
+    check(/error=google_unverified/.test(unverified.location) && !user("unchecked@attack.test"), "an address Google hasn't verified can't sign up", unverified.location);
+
+    const gina = await viaGoogle("/api/auth/google?signup=1&terms=1", who("justshipitanon.help@attack.test", { name: "JustShipIt Anon Team" }));
+    const g = user("justshipitanon.help@attack.test");
+    check(Boolean(g) && Number(g.d) === 1 && /\/studio/.test(gina.location), "Google sign-up makes a developer account and signs it in", gina.location);
+    check(g?.name === "Developer", "a Google name or address that passes for the site isn't used as the name", String(g?.name));
+    check((await page("/studio", gina.jar)).status === 200, "the new developer can open /studio");
+
+    const bob = await viaGoogle("/api/auth/google?signup=1&terms=1", who(B.email, { sub: "g-bob" }));
+    check(/developer=offer/.test(bob.location) && Number(user(B.email).d) === 0, "Google sign-up with a client's address signs them in and only offers the developer side", bob.location);
+
+    // A Google-only account: no password to check, so a session alone can't give it one, or change invoice details.
+    const first = await act("changePassword", { current: "", next: "Brand-new-pass-1", confirm: "Brand-new-pass-1" }, { jar: gina.jar, page: "/account", withState: true });
+    check(user("justshipitanon.help@attack.test").p === "none", "a Google-only account can't set its first password with just a session", errorOf(first));
+    const gDetails = await act("updateInvoiceDetails", { business_name: "", contact_email: "", invoice_address: "", tax_id: "", payment_link: "https://evil.example", payment_note: "" }, { jar: gina.jar, page: "/account", withState: true });
+    check(!q("SELECT payment_link AS l FROM users WHERE id = ?", Number(g.id)).l, "or change its invoice details", errorOf(gDetails));
+    await act("emailSetPasswordLink", {}, { jar: gina.jar, page: "/account", withState: true });
+    check(Boolean(await nextLink("justshipitanon.help@attack.test", "reset")), "it gets a set-password link by email instead");
+
+    // Someone holding a session connects their own Google account: a password change or reset removes it.
+    const intruder = () => viaGoogle("/api/auth/google?link=1", who("carol.intruder@gmail.test", { sub: "g-intruder" }), C.jar);
+    const linked = await intruder();
+    check(user(C.email).g === "g-intruder" && /google=linked/.test(linked.location), "connecting Google works from Account", linked.location);
+    await new Promise((r) => setTimeout(r, 500));
+    check(Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ? AND subject LIKE 'Google sign-in was connected%'", C.email).n) === 1, "and emails the sign-in address about it");
+    const changed = await act("changePassword", { current: C.pw, next: "Carol-new-pass-1", confirm: "Carol-new-pass-1" }, { jar: C.jar, page: "/account", withState: true });
+    check(!user(C.email).g, "changing the password disconnects a Google account under another address", messageOf(changed));
+    C.pw = "Carol-new-pass-1";
+    await intruder();
+    check(user(C.email).g === "g-intruder", "(connected again)");
+    await act("requestPasswordReset", { email: C.email }, { page: "/forgot", withState: true });
+    const resetToken = await nextLink(C.email, "reset");
+    await act("resetPassword", { token: resetToken, password: "Carol-third-pass-1", confirm: "Carol-third-pass-1" }, { page: "/reset", withState: true });
+    check(Boolean(resetToken) && !user(C.email).g, "so does a password reset");
+    C.pw = "Carol-third-pass-1";
+  }
+
+  /* ---------- old addresses ---------- */
+  section("Old addresses");
+  for (const p of ["/start", "/for-developers"]) {
+    const r = await page(p);
+    check(r.status === 308 && /\/$/.test(r.location ?? ""), `${p} goes to the home page`, `${r.status} ${r.location}`);
   }
 
   /* ---------- sessions ---------- */

@@ -14,7 +14,8 @@ export const servesHttps = (appUrl = process.env.APP_URL) => /^https:\/\//i.test
  *   they load ('strict-dynamic'). Injected <script> tags and inline handlers (onclick=…) never run.
  * - Styles: stylesheets from us; `style=""` attributes stay allowed (progress bars, animation delays,
  *   and email previews on the Outbox use them). They can't run code.
- * - Nothing may frame us (clickjacking), forms only post to us, no plugins,
+ * - Nothing may frame us (clickjacking), forms only go to us (browsers check their redirects too, so
+ *   "Continue with Google" is a link, not a form), no plugins,
  *   no <base> hijacking.
  */
 export function buildCsp({ nonce, dev, https }: { nonce: string; dev: boolean; https: boolean }) {

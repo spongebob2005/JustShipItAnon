@@ -45,3 +45,6 @@ jobs:
 
       - name: Build and attack checks
         run: npm run security:attack
+
+      - name: Upgrade from the studio version keeps every row
+        run: npm run upgrade:check

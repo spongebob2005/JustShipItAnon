@@ -6,13 +6,21 @@ import { appUrl } from "@/lib/config";
 import { get, run, tx } from "@/lib/db";
 import { queueEmails, renderEmail } from "@/lib/email";
 import { decodeFlow, finishGoogleFlow, GOOGLE_COOKIE, GOOGLE_COOKIE_PATH, googleEnabled, GoogleSignInError } from "@/lib/google";
+import { mentionsPlatform, plainName } from "@/lib/names";
 import { NO_PASSWORD } from "@/lib/password";
+import { dropPendingSignups } from "@/lib/pending-signup";
+import { clientIp, consume, type Limit } from "@/lib/rate-limit";
 import { safeRedirectPath } from "@/lib/security";
 type Account = { id: number; is_developer: number; google_sub: string | null; must_change_password: number; two_step: number };
 
+// Developer accounts made with Google, per IP (the same allowance as the sign-up form).
+const GOOGLE_SIGNUPS_PER_IP: Limit = { limit: 5, windowMs: 60 * 60_000 };
+const GOOGLE_SIGNUPS_IF_NO_IP: Limit = { limit: 50, windowMs: 60 * 60_000 };
+
 /**
- * Back from Google. Signs in only to an account the studio already created:
- * the one linked to this Google account, or else the one with this verified email (which links it).
+ * Back from Google. Signs in to the account linked to this Google account, or else the one with this
+ * verified email (which links it). From the developer sign-up page, an email with no account gets a new
+ * developer account (Google has confirmed the address), and a client account is offered the developer side.
  */
 export async function GET(request: NextRequest) {
   if (!googleEnabled()) redirect("/login?error=google_off");
@@ -27,7 +35,8 @@ export async function GET(request: NextRequest) {
     if (!(e instanceof GoogleSignInError)) console.error("[google] sign-in failed:", e);
     else console.warn("[google] sign-in rejected:", e.message);
     if (flow?.link) redirect("/account?google=failed");
-    redirect(request.nextUrl.searchParams.get("error") === "access_denied" ? "/login" : "/login?error=google_failed");
+    const back = flow?.signup ? "/signup" : "/login";
+    redirect(request.nextUrl.searchParams.get("error") === "access_denied" ? back : `${back}?error=google_failed`);
   }
 
   if (flow?.link) {
@@ -55,7 +64,8 @@ export async function GET(request: NextRequest) {
     redirect("/account?google=linked");
   }
 
-  if (!identity.emailVerified) redirect("/login?error=google_unverified");
+  const back = flow?.signup ? "/signup" : "/login";
+  if (!identity.emailVerified) redirect(`${back}?error=google_unverified`);
 
   const cols = "id, is_developer, google_sub, must_change_password, (totp_secret IS NOT NULL) AS two_step";
   const user =
@@ -63,9 +73,10 @@ export async function GET(request: NextRequest) {
     (await get<Account>(`SELECT ${cols} FROM users WHERE email = ?`, identity.email));
   // An account with two-step sign-in on signs in with its password and code only: Google would skip
   // the code. Same answer as an unknown account, so this doesn't reveal which accounts use two-step.
-  if (!user || user.two_step) redirect("/login?error=google_no_account");
+  if (!user && flow?.signup) await signUpWithGoogle(identity);
+  if (!user || user.two_step) redirect(`${back}?error=google_no_account`);
   // The email matches, but this account is already tied to a different Google account.
-  if (user.google_sub && user.google_sub !== identity.sub) redirect("/login?error=google_mismatch");
+  if (user.google_sub && user.google_sub !== identity.sub) redirect(`${back}?error=google_mismatch`);
 
   await tx(async () => {
     await run("UPDATE users SET google_sub = ?, google_email = ? WHERE id = ?", identity.sub, identity.email, user.id);
@@ -76,5 +87,32 @@ export async function GET(request: NextRequest) {
 
   await createSession(user.id);
   await trustThisDevice(user.id);
+  // Came to sign up as a developer but is already someone's client: offer the developer side.
+  if (flow?.signup && !user.is_developer) redirect("/account?developer=offer#developer");
   redirect(safeRedirectPath(flow?.next, homeFor(user)));
+}
+
+/** A new developer account for a Google-confirmed address nobody uses yet; signs it in. Never returns. */
+async function signUpWithGoogle(identity: { sub: string; email: string; name: string | null }): Promise<never> {
+  const ip = await clientIp();
+  const wait = await consume([ip ? [`signup:ip:${ip}`, GOOGLE_SIGNUPS_PER_IP] : ["signup:all", GOOGLE_SIGNUPS_IF_NO_IP]]);
+  if (wait) redirect("/signup?error=google_busy");
+
+  // Google's name, else the start of the address, else a plain word: none may pass for the site.
+  const name =
+    [identity.name ?? "", identity.email.split("@")[0]].map((n) => plainName(n).slice(0, 120)).find((n) => n && !mentionsPlatform(n)) ?? "Developer";
+  const now = Date.now();
+  // The sign-up page's terms box was ticked before leaving for Google (checked when the flow started).
+  const { changes, id } = await run(
+    `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, email_verified_at, terms_accepted_at, google_sub, google_email)
+     VALUES (?, ?, ?, 'client', ?, 1, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    identity.email, name, NO_PASSWORD, now, now, now, identity.sub, identity.email,
+  );
+  // Someone made the account a moment ago (another tab, or the sign-up form's link): just sign in again.
+  if (!changes) redirect("/login?error=google_failed");
+  // A password sign-up for the same address is waiting for its link: Google has confirmed it, so that's done.
+  await dropPendingSignups(identity.email);
+  await createSession(id);
+  await trustThisDevice(id);
+  redirect("/studio");
 }

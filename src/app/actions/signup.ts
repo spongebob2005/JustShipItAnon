@@ -31,7 +31,7 @@ const CHECK_INBOX = "Check your inbox for a link to confirm your email address. 
 const SignUp = z.object({
   name: z.string().trim().min(1, "Tell us your name.").max(120, "Name is too long (120 characters at most).")
     .transform(plainName)
-    .refine((v) => !mentionsPlatform(v), PLATFORM_NAME_ERROR),
+    .refine((v) => v.length > 0 && !mentionsPlatform(v), PLATFORM_NAME_ERROR),
   email: z.string().trim().max(200, "That email is too long.").email("That email doesn't look right."),
   password: z
     .string()
@@ -136,4 +136,15 @@ export async function resendVerification(): Promise<FormState> {
   if (wait) return { error: waitMessage(wait) };
   await sendVerifyLink(user);
   return { ok: true, message: `Sent a new link to ${user.email}.` };
+}
+
+/** Account → Developer side: a client account starts running its own projects too. */
+export async function becomeDeveloper(_: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  if (user.is_developer) redirect("/studio");
+  if (formData.get("terms") !== "on") return { error: "Tick the box to agree to the terms first." };
+  // A developer's name goes on invoices and emails; one set before the name rule must pass it now.
+  if (mentionsPlatform(user.name)) return { error: `${PLATFORM_NAME_ERROR} Change your name under Profile first.` };
+  await run("UPDATE users SET is_developer = 1, terms_accepted_at = ? WHERE id = ?", Date.now(), user.id);
+  redirect("/studio");
 }

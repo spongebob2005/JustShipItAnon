@@ -4,24 +4,25 @@
  *   npm run stress           # builds, then runs this
  *
  * Like security-attack.ts, it starts `next start` on a spare port with a throwaway SQLite database in
- * the OS temp folder: your data/ folder, Turso and the live site are never touched. It seeds an admin
- * and 30 clients with a project each, then measures throughput and latency of pages and actions at
- * rising concurrency, floods the login, message and brief forms, sends oversized bodies, and runs a
- * mixed soak while watching the server's memory. It exits non-zero if a check fails.
+ * the OS temp folder: your data/ folder, Turso and the live site are never touched. It seeds 5
+ * developers with 6 clients each (a project per client), then measures throughput and latency of pages
+ * and actions at rising concurrency, floods the login, message and sign-up forms, sends oversized
+ * bodies, and runs a mixed soak while watching the server's memory. It exits non-zero if a check fails.
  */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { hashPassword } from "../src/lib/password";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PORT = Number(process.env.STRESS_PORT ?? 3198);
 const BASE = `http://localhost:${PORT}`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "jsia-stress-"));
 const DB_PATH = path.join(TMP, "stress.db");
-const ADMIN = { email: "admin@stress.test", seeded: "Seeded-admin-pass-1", pw: "Chosen-admin-pass-2" };
-const CLIENTS = 30;
+const DEVELOPERS = 5;
+const CLIENTS = 30; // spread evenly over the developers
 const SECONDS = Number(process.env.STRESS_SECONDS ?? 8); // per load step
 
 /* ------------------------------------------------------------ tiny browser (as in security-attack.ts) */
@@ -146,8 +147,6 @@ const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/
     NODE_ENV: "production",
     APP_URL: BASE,
     DATABASE_PATH: DB_PATH,
-    ADMIN_EMAIL: ADMIN.email,
-    ADMIN_PASSWORD: ADMIN.seeded,
     TRUSTED_PROXY_HOPS: "1",
     TURSO_DATABASE_URL: "",
     TURSO_AUTH_TOKEN: "",
@@ -158,7 +157,6 @@ const server = spawn(process.execPath, [path.join(ROOT, "node_modules/next/dist/
     GMAIL_APP_PASSWORD: "",
     DODO_PAYMENTS_API_KEY: "",
     GOOGLE_CLIENT_ID: "",
-    ADMIN_DISABLE_2FA: "",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -199,28 +197,50 @@ async function main() {
   const count = (table: string) => Number(q(`SELECT COUNT(*) AS n FROM ${table}`).n);
 
   /* ---------- seed ---------- */
-  section(`Seeding: admin + ${CLIENTS} clients, one project and invoice each`);
-  const first = await login(ADMIN.email, ADMIN.seeded);
-  await act("changePassword", { current: ADMIN.seeded, next: ADMIN.pw, confirm: ADMIN.pw }, { jar: first.jar, page: "/account", withState: true });
-  const admin = first.jar;
-  const clients: { jar: Jar; email: string; pw: string; id: number; pid: number; inv: number }[] = [];
-  for (let i = 0; i < CLIENTS; i++) {
-    const email = `client${i}@stress.test`;
-    const r = await act("createClient", { name: `Client ${i}`, email, company: `Co ${i}` }, { jar: admin, page: "/admin/clients", withState: true });
-    const temp = r.text.match(/"secret":"([^"]+)"/)?.[1] ?? "";
-    const { jar } = await login(email, temp);
-    const pw = `Client-pass-${i}-123456`;
-    await act("changePassword", { current: temp, next: pw, confirm: pw }, { jar, page: "/account", withState: true });
-    const id = Number(q("SELECT id FROM users WHERE email = ?", email).id);
-    await act("createProject", { name: `Project ${i}`, client_id: id, status: "building", milestones: "Design\nBuild\nLaunch" }, { jar: admin, page: "/admin/projects/new" });
-    const pid = Number(q("SELECT id FROM projects WHERE client_id = ?", id).id);
-    await act("createInvoice", { project_id: pid, title: "Deposit", amount: "500", send: "on" }, { jar: admin, page: `/admin/projects/${pid}` });
-    const inv = Number(q("SELECT id FROM invoices WHERE project_id = ?", pid).id);
-    await act("shipDeliverable", { project_id: pid, title: "Homepage", url: "https://example.com", notes: "v1" }, { jar: admin, page: `/admin/projects/${pid}` });
-    clients.push({ jar, email, pw, id, pid, inv });
+  section(`Seeding: ${DEVELOPERS} developers, ${CLIENTS} clients, one project and invoice each`);
+  await login("nobody@stress.test", "warm-up"); // the first query creates the tables
+  // Accounts go straight into the database (sign-up and invites are tested in security-attack.ts);
+  // projects, invoices and deliverables go through the app, as each developer.
+  const seed = new DatabaseSync(DB_PATH, { timeout: 5000 });
+  const addUser = async (email: string, name: string, pw: string, developer: boolean) => {
+    const now = Date.now();
+    seed
+      .prepare("INSERT INTO users (email, name, password_hash, role, created_at, is_developer, email_verified_at, terms_accepted_at) VALUES (?, ?, ?, 'client', ?, ?, ?, ?)")
+      .run(email, name, await hashPassword(pw), now, developer ? 1 : 0, now, now);
+    return Number((seed.prepare("SELECT id FROM users WHERE email = ?").get(email) as { id: number }).id);
+  };
+  const developers: { jar: Jar; id: number }[] = [];
+  for (let d = 0; d < DEVELOPERS; d++) {
+    const email = `dev${d}@stress.test`;
+    const pw = `Dev-pass-${d}-123456`;
+    const id = await addUser(email, `Dev ${d}`, pw, true);
+    developers.push({ jar: (await login(email, pw)).jar, id });
   }
-  check(count("users") === CLIENTS + 1 && count("projects") === CLIENTS && count("invoices") === CLIENTS, "seed data created", `${count("users")} users, ${count("projects")} projects`);
-  check((await page("/portal", clients[0].jar)).status === 200 && (await page("/admin", admin)).status === 200, "sessions work");
+  const clients: { jar: Jar; email: string; pw: string; id: number; pid: number; inv: number; dev: number }[] = [];
+  for (let i = 0; i < CLIENTS; i++) {
+    const dev = i % DEVELOPERS;
+    const email = `client${i}@stress.test`;
+    const pw = `Client-pass-${i}-123456`;
+    const id = await addUser(email, `Client ${i}`, pw, false);
+    seed.prepare("INSERT INTO developer_clients (developer_id, client_id, created_at) VALUES (?, ?, ?)").run(developers[dev].id, id, Date.now());
+    const { jar } = await login(email, pw);
+    const by = developers[dev].jar;
+    await act("createProject", { name: `Project ${i}`, client_id: id, status: "building", milestones: "Design\nBuild\nLaunch" }, { jar: by, page: "/studio/projects/new" });
+    const pid = Number(q("SELECT id FROM projects WHERE client_id = ?", id).id);
+    await act("createInvoice", { project_id: pid, title: "Deposit", amount: "500", send: "on" }, { jar: by, page: `/studio/projects/${pid}` });
+    const inv = Number(q("SELECT id FROM invoices WHERE project_id = ?", pid).id);
+    await act("shipDeliverable", { project_id: pid, title: "Homepage", url: "https://example.com", notes: "v1" }, { jar: by, page: `/studio/projects/${pid}` });
+    clients.push({ jar, email, pw, id, pid, inv, dev });
+  }
+  seed.close();
+  check(
+    count("users") === CLIENTS + DEVELOPERS && count("projects") === CLIENTS && count("invoices") === CLIENTS,
+    "seed data created",
+    `${count("users")} users, ${count("projects")} projects`,
+  );
+  const owners = q<{ n: number }>("SELECT COUNT(*) AS n FROM projects p JOIN developer_clients dc ON dc.client_id = p.client_id AND dc.developer_id = p.developer_id");
+  check(Number(owners.n) === CLIENTS, "every project belongs to its client's developer");
+  check((await page("/portal", clients[0].jar)).status === 200 && (await page("/studio", developers[0].jar)).status === 200, "sessions work");
   const rssStart = serverRssMb();
   console.log(`  server memory after seeding: ${rssStart.toFixed(0)} MB`);
 
@@ -229,12 +249,14 @@ async function main() {
   const pick = (i: number) => clients[i % clients.length];
   for (const c of [10, 50, 200]) await load("GET / (home)", c, () => page("/").then((r) => r.status));
   await load("GET /login", 50, () => page("/login").then((r) => r.status));
-  await load("GET /start (brief form)", 50, () => page("/start").then((r) => r.status));
+  await load("GET /signup", 50, () => page("/signup").then((r) => r.status));
   for (const c of [10, 50, 100]) await load("GET /portal (signed-in client)", c, (i) => page("/portal", pick(i).jar).then((r) => r.status));
   await load("GET /portal/projects/:id", 50, (i) => page(`/portal/projects/${pick(i).pid}`, pick(i).jar).then((r) => r.status));
   await load("GET /invoices/:id", 50, (i) => page(`/invoices/${pick(i).inv}`, pick(i).jar).then((r) => r.status));
-  for (const c of [10, 50]) await load("GET /admin (dashboard)", c, () => page("/admin", admin).then((r) => r.status));
-  await load("GET /admin (stranger → 404)", 50, () => page("/admin").then((r) => r.status));
+  const dev = (i: number) => developers[i % DEVELOPERS].jar;
+  for (const c of [10, 50]) await load("GET /studio (developer dashboard)", c, (i) => page("/studio", dev(i)).then((r) => r.status));
+  await load("GET /studio/projects/:id", 50, (i) => page(`/studio/projects/${pick(i).pid}`, developers[pick(i).dev].jar).then((r) => r.status));
+  await load("GET /studio (stranger → sign in)", 50, () => page("/studio").then((r) => r.status));
   const reads = results.filter((r) => r.name.startsWith("GET"));
   check(reads.every((r) => r.errors === 0), "no 5xx or dropped connections on any page", `${reads.reduce((s, r) => s + r.n, 0)} requests`);
 
@@ -292,21 +314,21 @@ async function main() {
     check(slowedDown === CLIENTS * 10 && !r.codes["500"], "every rejected post gets the \"too quickly\" note, not a server error", `${slowedDown} notes, ${r.codes["500"] ?? 0} HTTP 500`);
   }
 
-  /* ---------- brief flood ---------- */
-  section("Public brief form: 400 briefs from 400 different IPs and emails");
+  /* ---------- sign-up flood ---------- */
+  section("Public sign-up form: 400 sign-ups from 400 different IPs and emails");
   {
-    const before = count("leads");
+    const before = count("pending_signups");
     let ok = 0;
-    const r = await load("submitBrief", 50, async (i) => {
-      const res = await act("submitBrief", { name: `Lead ${i}`, email: `lead${i}@stress.test`, details: "We need a website for our bakery with online ordering please." }, { page: "/start", withState: true });
+    const r = await load("signUp", 50, async (i) => {
+      const res = await act("signUp", { name: `Dev ${i}`, email: `new${i}@stress.test`, password: `New-dev-pass-${i}-1`, terms: "on" }, { page: "/signup", withState: true });
       if (res.status === 200 && /"ok":true/.test(res.text)) ok++;
       return res.status;
     }, { total: 400 });
-    const made = count("leads") - before;
+    const made = count("pending_signups") - before;
     check(r.errors === 0, "no 5xx");
-    check(made === ok, "every accepted brief is stored once", `${ok} accepted, ${made} stored`);
-    const outbox = count("emails");
-    console.log(`  emails table rows now: ${outbox} (emails are queued there since Resend is off)`);
+    check(made === ok, "every accepted sign-up is stored once", `${ok} accepted, ${made} stored`);
+    check(count("users") === CLIENTS + DEVELOPERS, "no account exists until its email link is used");
+    console.log(`  emails table rows now: ${count("emails")} (emails are queued there since no email service is set)`);
   }
 
   /* ---------- oversized bodies ---------- */
@@ -317,10 +339,9 @@ async function main() {
     const before = count("messages");
     const m = await act("postMessage", { project_id: c.pid, body: big }, { jar: c.jar, page: "/portal", withState: true });
     check(count("messages") === before, "a 2 MB message is refused", `HTTP ${m.status}`);
-    await act("submitBrief", { name: "Big", email: "big@stress.test", details: "y".repeat(6000) }, { page: "/start", withState: true });
-    const bigLead = q<{ len: number } | undefined>("SELECT LENGTH(details) AS len FROM leads WHERE email = 'big@stress.test'");
-    check(!bigLead || bigLead.len <= 5000, "a 6,000-character brief never stores more than 5,000", bigLead ? `stored, cut to ${bigLead.len}` : "refused");
-    const huge = await fetch(BASE + "/start", { method: "POST", headers: { "Next-Action": ACTION.submitBrief, Origin: BASE }, body: "z".repeat(20 * 1024 * 1024) }).then((r) => r.status).catch(() => 0);
+    await act("signUp", { name: "y".repeat(6000), email: "big@stress.test", password: "Big-pass-123456", terms: "on" }, { page: "/signup", withState: true });
+    check(!q("SELECT 1 AS x FROM pending_signups WHERE email = 'big@stress.test'"), "a 6,000-character name is refused");
+    const huge = await fetch(BASE + "/signup", { method: "POST", headers: { "Next-Action": ACTION.signUp, Origin: BASE }, body: "z".repeat(20 * 1024 * 1024) }).then((r) => r.status).catch(() => 0);
     check(huge !== 200, "a 20 MB raw body is refused", `HTTP ${huge || "connection closed"}`);
     const junk = await fetch(BASE + "/login", { method: "POST", headers: { "Next-Action": "deadbeef".repeat(5), Origin: BASE }, body: "{{{" }).then((r) => r.status).catch(() => 0);
     check(junk !== 0 && junk < 500, "an unknown action id is turned away without a server error", `HTTP ${junk}`);
@@ -329,15 +350,15 @@ async function main() {
 
   /* ---------- soak ---------- */
   const soakSeconds = Number(process.env.STRESS_SOAK ?? 45);
-  section(`Mixed soak: ${soakSeconds}s at 50 concurrent users (pages, portal, admin, briefs)`);
+  section(`Mixed soak: ${soakSeconds}s at 50 concurrent users (pages, portal, studio, sign-ups)`);
   {
     const mix = async (i: number) => {
       const roll = i % 20;
       if (roll < 8) return (await page("/")).status;
       if (roll < 14) return (await page("/portal", pick(i).jar)).status;
       if (roll < 17) return (await page(`/portal/projects/${pick(i).pid}`, pick(i).jar)).status;
-      if (roll < 19) return (await page("/admin", admin)).status;
-      return (await act("submitBrief", { name: `Soak ${i}`, email: `soak${i}@stress.test`, details: "A long enough description of the project we would like." }, { page: "/start", withState: true })).status;
+      if (roll < 19) return (await page("/studio", dev(i))).status;
+      return (await act("signUp", { name: `Soak ${i}`, email: `soak${i}@stress.test`, password: `Soak-pass-${i}-123`, terms: "on" }, { page: "/signup", withState: true })).status;
     };
     const mem: number[] = [];
     let soaking = true;
@@ -359,7 +380,7 @@ async function main() {
   }
 
   const dbMb = (fs.statSync(DB_PATH).size + (fs.existsSync(DB_PATH + "-wal") ? fs.statSync(DB_PATH + "-wal").size : 0)) / 1024 / 1024;
-  console.log(`\n  database at the end: ${dbMb.toFixed(1)} MB, ${count("messages")} messages, ${count("leads")} leads, ${count("rate_limits")} rate-limit rows`);
+  console.log(`\n  database at the end: ${dbMb.toFixed(1)} MB, ${count("messages")} messages, ${count("pending_signups")} pending sign-ups, ${count("rate_limits")} rate-limit rows`);
   const crashes = serverLog.match(/(Error|⨯)[^\n]*/g)?.filter((l) => !/too quickly/.test(l)) ?? [];
   console.log(`  unexpected server log errors: ${crashes.length}${crashes.length ? "\n    " + [...new Set(crashes)].slice(0, 8).join("\n    ") : ""}`);
 
