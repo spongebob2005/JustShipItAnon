@@ -628,7 +628,7 @@ async function main() {
     }
     const sneaky = await act("updateInvoiceDetails", details({ business_name: "JustShipIt Anon Billing", password: DEV.pw }), { jar: admin, page: "/account", withState: true });
     check(!saved().b, "a business name that passes for the site is refused", errorOf(sneaky));
-    for (const lookalike of ["JustShipIt\u0410non", "Ju$t Shipl7 Billing", "J\u00fast Sh\u00edp \u00cdt"]) {
+    for (const lookalike of ["JustShipIt\u0410non", "Ju$t Shipl7 Billing", "J\u00fast Sh\u00edp \u00cdt", "Just|ShipIt", "Just+Ship+It", "\u13ab\u13cc\u13da\u13a2 \u13da\u13bb\u13a5\u13e2 \u13a5\u13a2"]) {
       await act("updateInvoiceDetails", details({ business_name: lookalike, password: DEV.pw }), { jar: admin, page: "/account", withState: true });
       check(!saved().b, `…also spelled with lookalike letters (${lookalike})`);
     }
