@@ -196,9 +196,18 @@ async function main() {
   /** The token in the newest emailed /verify or /reset link to this address. */
   const lastLink = (email: string, kind: string) =>
     String(q("SELECT body_text AS t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", email)?.t ?? "").match(new RegExp(`/${kind}\\?token=([A-Za-z0-9_-]+)`))?.[1] ?? "";
-  /** Waits (up to 5 s) for a newer emailed link than `previous`: some emails go out just after the reply. */
+  /**
+   * Waits for `count()` to reach `expected`, then a moment longer so an extra email would show too.
+   * Emails go out after the reply, and a busy CI machine can stall for seconds, so a fixed pause isn't enough.
+   */
+  const settled = async (count: () => number, expected: number) => {
+    for (let i = 0; i < 200 && count() < expected; i++) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 300));
+    return count();
+  };
+  /** Waits (up to 20 s) for a newer emailed link than `previous`: some emails go out just after the reply. */
   const nextLink = async (email: string, kind: string, previous = "") => {
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 200; i++) {
       const t = lastLink(email, kind);
       if (t && t !== previous) return t;
       await new Promise((r) => setTimeout(r, 100));
@@ -636,8 +645,7 @@ async function main() {
     const noticesBefore = notices();
     await act("updateInvoiceDetails", details({ password: DEV.pw }), { jar: admin, page: "/account", withState: true });
     check(saved().l === "https://pay.example/dana", "with the password, an https payment link is saved");
-    await new Promise((r) => setTimeout(r, 500));
-    check(notices() === noticesBefore + 1, "the developer's sign-in address is told their invoice details changed");
+    check((await settled(notices, noticesBefore + 1)) === noticesBefore + 1, "the developer's sign-in address is told their invoice details changed");
     const invoicePage = (await page(`/invoices/${inv}`, A.jar)).text;
     check(invoicePage.includes('href="https://pay.example/dana"') && invoicePage.includes("Dana Builds"), "the client's invoice shows the developer as sender, with their payment link");
     check(!ACTION.payInvoice, "the old online-payment action is gone");
@@ -664,8 +672,7 @@ async function main() {
     const toDesk = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = 'dana-desk@attack.test' AND subject LIKE 'New message%'").n);
     const before = toDev();
     await act("postMessage", { project_id: pid, body: "Is the invoice right?" }, { jar: A.jar, page: `/portal/projects/${pid}`, withState: true });
-    await new Promise((r) => setTimeout(r, 500));
-    check(toDev() === before + 1 && toDesk() === 0, "a client's message is emailed to the developer's sign-in address");
+    check((await settled(toDev, before + 1)) === before + 1 && toDesk() === 0, "a client's message is emailed to the developer's sign-in address");
   }
 
   /* ---------- developer side ---------- */
@@ -714,8 +721,8 @@ async function main() {
     const intruder = () => viaGoogle("/api/auth/google?link=1", who("carol.intruder@gmail.test", { sub: "g-intruder" }), C.jar);
     const linked = await intruder();
     check(user(C.email).g === "g-intruder" && /google=linked/.test(linked.location), "connecting Google works from Account", linked.location);
-    await new Promise((r) => setTimeout(r, 500));
-    check(Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ? AND subject LIKE 'Google sign-in was connected%'", C.email).n) === 1, "and emails the sign-in address about it");
+    const connectedMails = () => Number(q("SELECT COUNT(*) AS n FROM emails WHERE to_email = ? AND subject LIKE 'Google sign-in was connected%'", C.email).n);
+    check((await settled(connectedMails, 1)) === 1, "and emails the sign-in address about it");
     const changed = await act("changePassword", { current: C.pw, next: "Carol-new-pass-1", confirm: "Carol-new-pass-1" }, { jar: C.jar, page: "/account", withState: true });
     check(!user(C.email).g, "changing the password disconnects a Google account under another address", messageOf(changed));
     C.pw = "Carol-new-pass-1";
