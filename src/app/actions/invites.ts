@@ -34,7 +34,8 @@ async function sendInvite(dev: User, name: string, email: string) {
       hashToken(token), dev.id, email, name, now, now + INVITE_TTL_MS,
     );
   });
-  const from = (await get<{ n: string; e: string }>("SELECT COALESCE(business_name, name) AS n, COALESCE(contact_email, email) AS e FROM users WHERE id = ?", dev.id))!;
+  // The contact email only once its inbox has confirmed it (Account → Invoice details); never the sign-in email.
+  const from = (await get<{ n: string; e: string | null }>("SELECT COALESCE(business_name, name) AS n, contact_email AS e FROM users WHERE id = ?", dev.id))!;
   const url = `${await appUrl()}/invite/${token}`;
   await sendEmail({
     ...renderEmail({
@@ -43,7 +44,7 @@ async function sendInvite(dev: User, name: string, email: string) {
       heading: `${from.n} invited you`,
       paragraphs: [
         `Hi ${name.split(" ")[0]},`,
-        `${from.n} (${from.e}) uses JustShipItAnon to run projects with clients. Accept to follow your projects with them: milestones, work to review, messages and invoices, in one place.`,
+        `${from.n}${from.e ? ` (${from.e})` : ""} uses JustShipItAnon to run projects with clients. Accept to follow your projects with them: milestones, work to review, messages and invoices, in one place.`,
         "The link works for 7 days. If you weren't expecting this, ignore it and nothing happens.",
       ],
       cta: { label: "Accept the invite", url },

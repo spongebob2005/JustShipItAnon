@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
+import { mentionsPlatform, PLATFORM_NAME_ERROR, plainName } from "@/lib/names";
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import {
@@ -21,6 +22,7 @@ import { sendResetLink } from "@/lib/account-email";
 import { get, run } from "@/lib/db";
 import { clientIp, consume, type Limit, refund, reset, waitMessage } from "@/lib/rate-limit";
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
+import { checkCurrentPassword, PASSWORD_CHECKS_PER_USER } from "@/lib/password-check";
 import { safeRedirectPath } from "@/lib/security";
 import { newTotpSecret, verifyTotp } from "@/lib/totp";
 import type { FormState } from "@/lib/types";
@@ -36,8 +38,6 @@ const DUMMY_HASH = hashPasswordSync("timing-equalizer-not-a-password");
 const LOGIN_PER_ACCOUNT: Limit = { limit: 8, windowMs: 15 * 60_000 };
 const LOGIN_PER_TRUSTED_DEVICE: Limit = { limit: 8, windowMs: 15 * 60_000 };
 const LOGIN_PER_IP: Limit = { limit: 30, windowMs: 15 * 60_000 };
-// Wrong "current password" guesses on /account, so a stolen session can't brute-force its way to a password change.
-const PASSWORD_CHECKS_PER_USER: Limit = { limit: 8, windowMs: 15 * 60_000 };
 // Wrong authenticator-app codes, per account: 5 in 15 minutes is far below the 1-in-a-million odds of a guess.
 const CODE_CHECKS_PER_USER: Limit = { limit: 5, windowMs: 15 * 60_000 };
 // Set-password links sent by sign-in attempts on an account that has no password yet (shares the Forgot password counter).
@@ -224,7 +224,9 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
 }
 
 const Profile = z.object({
-  name: z.string().trim().min(1, "Name can't be empty.").max(120, "Name is too long (120 characters at most)."),
+  name: z.string().trim().min(1, "Name can't be empty.").max(120, "Name is too long (120 characters at most).")
+    .transform(plainName)
+    .refine((v) => !mentionsPlatform(v), PLATFORM_NAME_ERROR),
   company: z.string().trim().max(160, "Company is too long (160 characters at most).").optional(),
 });
 
@@ -251,27 +253,8 @@ export async function unlinkGoogle(): Promise<FormState> {
 
 const codeField = (formData: FormData) => String(formData.get("code") ?? "");
 
-/**
- * Two-step changes need the current password too, so a stolen session alone can't put the
- * attacker's authenticator on the account (locking the owner out) or take two-step off.
- * Returns an error message, or null when the password is right.
- */
-async function checkCurrentPassword(userId: number, formData: FormData): Promise<string | null> {
-  const password = String(formData.get("password") ?? "");
-  if (!password) return "Enter your current password.";
-  const checkKey = `pwcheck:${userId}`;
-  const wait = await consume([[checkKey, PASSWORD_CHECKS_PER_USER]]);
-  if (wait) return waitMessage(wait);
-  const row = await get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", userId);
-  try {
-    if (!row || row.password_hash === NO_PASSWORD || !(await verifyPassword(password, row.password_hash))) return "Current password is wrong.";
-  } catch (e) {
-    if (e instanceof PasswordChecksBusy) return "The server is busy. Try again in a few seconds.";
-    throw e;
-  }
-  await reset(checkKey);
-  return null;
-}
+// Two-step changes need the current password too (checkCurrentPassword), so a stolen session alone can't
+// put the attacker's authenticator on the account (locking the owner out) or take two-step off.
 
 /** After a two-step change: sign out every other device and drop half-finished sign-ins; this browser gets a fresh session. */
 async function restartSessions(user: { id: number }) {

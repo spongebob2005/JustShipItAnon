@@ -219,6 +219,16 @@ CREATE TABLE IF NOT EXISTS login_challenges (
   expires_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0
 );
+
+-- A contact email a developer typed in Account, waiting for a click from that inbox. Only a confirmed
+-- address goes on invoices, invites and Reply-To, so nobody can put someone else's address there.
+CREATE TABLE IF NOT EXISTS contact_confirmations (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_contact_confirmations_user ON contact_confirmations(user_id);
 `;
 
 /** Columns added after the first release. Each is applied once, to databases that don't have it yet. */

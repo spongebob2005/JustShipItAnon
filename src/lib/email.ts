@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { brevoAccount, emailFrom, emailMode, gmailAccount } from "./config";
 import { run } from "./db";
+import { mentionsPlatform, plainName } from "./names";
 
 /**
  * `secret`: a sign-in or password link inside the message. The copy kept in the emails table has it
@@ -21,17 +22,23 @@ export type EmailMessage = {
 const PLATFORM = "JustShipItAnon";
 
 /**
- * The sender name people see. A developer's name never stands alone, so nobody can send as "Your Bank"
- * from our address; characters that could break out of an email header are dropped.
+ * A chosen name made safe for an email header: normalised, without hidden or right-to-left characters
+ * or anything that could break out of the header. Empty when it would pass for the platform itself.
  */
+const headerName = (name?: string) => {
+  const clean = plainName(name ?? "").replace(/[\r\n"<>,;:\\@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return clean && !mentionsPlatform(clean) ? clean : "";
+};
+
+/** The sender name people see. A developer's name never stands alone, so nobody can send as "Your Bank" from our address. */
 export function senderName(fromName?: string) {
-  const clean = fromName?.replace(/[\r\n"<>,;:\\@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  const clean = headerName(fromName);
   return clean ? `${clean} via ${PLATFORM}` : PLATFORM;
 }
 
 /** Replies keep the platform sender when the address is missing or doesn't look like a single plain address. */
 const replyAddress = (r?: { email: string; name: string }) =>
-  r && /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(r.email) ? { email: r.email, name: r.name.replace(/[\r\n"<>,;:\\@]/g, " ").trim().slice(0, 60) } : null;
+  r && /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(r.email) ? { email: r.email, name: headerName(r.name) } : null;
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");

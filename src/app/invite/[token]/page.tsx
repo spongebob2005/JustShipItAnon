@@ -23,7 +23,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       </AuthFrame>
     );
   }
-  const from = `${invite.developer_name} (${invite.developer_email})`;
+  const from = invite.developer_email ? `${invite.developer_name} (${invite.developer_email})` : invite.developer_name;
   const accept = (label: string) => <Submit className="btn btn-signal w-full py-3 text-base" pendingText="Accepting…">{label}</Submit>;
   const me = await getUser();
 

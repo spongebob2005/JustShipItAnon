@@ -17,8 +17,9 @@ type ProjectInfo = {
   client_email: string;
   client_company: string | null;
   developer_name: string;
+  /** Where emails for the developer go: their sign-in address, which is confirmed. */
   developer_email: string;
-  /** The developer's contact email from Account → Invoice details; never their sign-in email. */
+  /** The developer's confirmed contact email from Account → Invoice details; never their sign-in email. */
   developer_contact: string | null;
 };
 
@@ -37,7 +38,7 @@ const fromClient = (p: ProjectInfo) => ({
 const projectInfo = (projectId: number) =>
   get<ProjectInfo>(
     `SELECT p.id, p.name, u.name AS client_name, u.email AS client_email, u.company AS client_company,
-            COALESCE(dv.business_name, dv.name) AS developer_name, COALESCE(dv.contact_email, dv.email) AS developer_email,
+            COALESCE(dv.business_name, dv.name) AS developer_name, dv.email AS developer_email,
             dv.contact_email AS developer_contact
        FROM projects p JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id WHERE p.id = ?`,
     projectId,
@@ -125,7 +126,7 @@ type InvoiceInfo = Invoice & ProjectInfo & { project_id: number };
 const invoiceInfo = (invoiceId: number) =>
   get<InvoiceInfo>(
     `SELECT i.*, p.name, u.name AS client_name, u.email AS client_email, u.company AS client_company,
-            COALESCE(dv.business_name, dv.name) AS developer_name, COALESCE(dv.contact_email, dv.email) AS developer_email,
+            COALESCE(dv.business_name, dv.name) AS developer_name, dv.email AS developer_email,
             dv.contact_email AS developer_contact
        FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id
       WHERE i.id = ?`,

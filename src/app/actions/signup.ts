@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { mentionsPlatform, PLATFORM_NAME_ERROR, plainName } from "@/lib/names";
 import { getUser, homeFor, requireUser } from "@/lib/auth";
 import { appUrl } from "@/lib/config";
 import { get, run } from "@/lib/db";
@@ -28,7 +29,9 @@ const CONFIRM_TRIES: Limit = { limit: 8, windowMs: HOUR };
 const CHECK_INBOX = "Check your inbox for a link to confirm your email address. It works for 24 hours.";
 
 const SignUp = z.object({
-  name: z.string().trim().min(1, "Tell us your name.").max(120, "Name is too long (120 characters at most)."),
+  name: z.string().trim().min(1, "Tell us your name.").max(120, "Name is too long (120 characters at most).")
+    .transform(plainName)
+    .refine((v) => !mentionsPlatform(v), PLATFORM_NAME_ERROR),
   email: z.string().trim().max(200, "That email is too long.").email("That email doesn't look right."),
   password: z
     .string()

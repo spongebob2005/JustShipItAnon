@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { pendingContactEmail } from "@/lib/contact-email";
 import { get } from "@/lib/db";
 import { googleEnabled } from "@/lib/google";
 import { InvoiceDetailsForm, type SavedDetails } from "./invoice-details";
@@ -85,7 +86,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
         {invoiceDetails && (
           <Section title="Invoice details">
-            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} />
+            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} pending={await pendingContactEmail(user.id)} needsPassword={hasPassword} />
           </Section>
         )}
 

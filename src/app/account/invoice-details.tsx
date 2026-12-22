@@ -14,7 +14,19 @@ export type SavedDetails = {
 };
 
 /** Account → Invoice details. After an error the form keeps what was typed; after a save it shows the saved values. */
-export function InvoiceDetailsForm({ saved, name }: { saved: SavedDetails; name: string }) {
+export function InvoiceDetailsForm({
+  saved,
+  name,
+  pending,
+  needsPassword,
+}: {
+  saved: SavedDetails;
+  name: string;
+  /** A new contact email still waiting for its confirmation click. */
+  pending: string | null;
+  /** The account has a password, so changing where clients pay or reply asks for it. */
+  needsPassword: boolean;
+}) {
   const [state, action] = useActionState(updateInvoiceDetails, undefined);
   const v = (k: keyof SavedDetails) => (state?.error ? state.fields?.[k] : undefined) ?? saved[k] ?? "";
 
@@ -30,7 +42,15 @@ export function InvoiceDetailsForm({ saved, name }: { saved: SavedDetails; name:
       <label className="field">
         <span className="label">Contact email</span>
         <input name="contact_email" type="email" defaultValue={v("contact_email")} maxLength={200} autoComplete="email" className="input" />
-        <span className="text-xs text-muted">Shown on invoices, and clients&apos; replies to project emails go here. Empty: no email is shown.</span>
+        <span className="text-xs text-muted">
+          Shown on invoices and invites, and clients&apos; replies to project emails go here, once you confirm it from that inbox. Empty: no
+          email is shown.
+        </span>
+        {pending && (
+          <span role="status" className="text-xs font-semibold text-warn">
+            Waiting for you to confirm {pending}: open the link we sent there.
+          </span>
+        )}
       </label>
       <label className="field">
         <span className="label">Address</span>
@@ -49,6 +69,13 @@ export function InvoiceDetailsForm({ saved, name }: { saved: SavedDetails; name:
         <span className="label">Payment instructions</span>
         <textarea name="payment_note" defaultValue={v("payment_note")} maxLength={1000} rows={4} placeholder="Bank transfer: account name, number, IFSC…" className="input" />
       </label>
+      {needsPassword && (
+        <label className="field">
+          <span className="label">Current password</span>
+          <input name="password" type="password" maxLength={200} autoComplete="current-password" className="input" />
+          <span className="text-xs text-muted">Needed when you change the payment link, payment instructions or contact email.</span>
+        </label>
+      )}
       <FormNote state={state} />
       <div>
         <Submit>Save invoice details</Submit>
