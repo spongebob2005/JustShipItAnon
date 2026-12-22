@@ -1,11 +1,23 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
 import { site } from "@/content/site";
+import { plansEnabled } from "@/lib/config";
 
 export const metadata: Metadata = { title: "Privacy notice" };
 
 const CONTACT = site.email;
 const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal">{CONTACT}</a>;
+
+/** Only while paid plans are on: before that, Dodo gets nothing from us. */
+function DodoPayments() {
+  if (!plansEnabled()) return null;
+  return (
+    <li>
+      <strong>Dodo Payments</strong> sells the Pro plan to developers who upgrade. It gets their name and email from us and their
+      card and billing details from them; we only keep whether the subscription is active and when it renews.
+    </li>
+  );
+}
 
 const sections: { title: string; body: React.ReactNode }[] = [
   {
@@ -84,6 +96,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <li><strong>Turso</strong> hosts the database.</li>
           <li><strong>Brevo</strong> delivers our emails.</li>
           <li><strong>Google</strong> confirms who you are if you choose &ldquo;Continue with Google&rdquo;.</li>
+          <DodoPayments />
         </ul>
         <p>
           Clients pay developers directly, through the payment link or details each developer gives. We don&apos;t handle or
@@ -121,7 +134,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
 export default function PrivacyPage() {
   return (
     <LegalPage
-      updated="21 December 2026"
+      updated={plansEnabled() ? "22 December 2026" : "21 December 2026"}
       title="Privacy"
       accent="notice."
       lead={<>{site.name} keeps only what it needs to run your account and projects. Here&apos;s what that is, why, and who else touches it.</>}

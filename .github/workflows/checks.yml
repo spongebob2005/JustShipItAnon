@@ -46,5 +46,9 @@ jobs:
       - name: Build and attack checks
         run: npm run security:attack
 
+      # Reuses the build the attack checks just made.
+      - name: Free and Pro plans
+        run: npx tsx scripts/plans-check.ts
+
       - name: Upgrade from the studio version keeps every row
         run: npm run upgrade:check

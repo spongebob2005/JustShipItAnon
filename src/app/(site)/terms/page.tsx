@@ -2,11 +2,30 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal-page";
 import { site } from "@/content/site";
+import { plansEnabled } from "@/lib/config";
+import { FREE_ACTIVE_PROJECTS, PRO_PRICE } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Terms" };
 
 const CONTACT = site.email;
 const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal">{CONTACT}</a>;
+
+/** The "Price" section once paid plans are on; until then the one in `sections` holds. */
+const priceWithPlans = (
+  <>
+    <p>
+      Clients use {site.name} for free. Developers can use the Free plan, with up to {FREE_ACTIVE_PROJECTS} active projects at
+      once, or subscribe to Pro for {PRO_PRICE} a month plus any tax. Developers who joined before paid plans keep unlimited
+      projects for free.
+    </p>
+    <p className="mt-3">
+      Pro is sold by Dodo Payments, which handles the payment and tax. It renews every month until you cancel, which you can do
+      any time from Account → Plan. When Pro ends, your projects and invoices stay; you just can&apos;t start or reopen a
+      project while you&apos;re at the Free limit. If the price changes, we&apos;ll email you before it applies to you. We will never take a share of
+      the money clients pay developers.
+    </p>
+  </>
+);
 
 const sections: { title: string; body: React.ReactNode }[] = [
   {
@@ -114,11 +133,11 @@ const sections: { title: string; body: React.ReactNode }[] = [
 export default function TermsPage() {
   return (
     <LegalPage
-      updated="21 December 2026"
+      updated={plansEnabled() ? "22 December 2026" : "21 December 2026"}
       title="Terms of"
       accent="use."
       lead={<>The rules for using {site.name}, in plain words. Questions? Email {mail}.</>}
-      sections={sections}
+      sections={plansEnabled() ? sections.map((s) => (s.title === "Price" ? { ...s, body: priceWithPlans } : s)) : sections}
     />
   );
 }

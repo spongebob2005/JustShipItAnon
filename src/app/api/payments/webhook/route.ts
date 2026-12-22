@@ -1,13 +1,15 @@
 import type { UnwrapWebhookEvent } from "dodopayments/resources/webhooks";
 import { revalidatePath } from "next/cache";
 import { get } from "@/lib/db";
+import { plansEnabled } from "@/lib/config";
 import { dodo, settlePayment } from "@/lib/payments";
+import { syncSubscription } from "@/lib/subscriptions";
 import { logActivity } from "@/lib/queries";
 
 /**
  * Dodo Payments → us. In the Dodo dashboard (Developer → Webhooks) add
  *   https://YOUR_DOMAIN/api/payments/webhook
- * subscribed to payment.succeeded and payment.failed, and put its secret in DODO_PAYMENTS_WEBHOOK_KEY.
+ * subscribed to payment.succeeded, payment.failed and every subscription.* event, and put its secret in DODO_PAYMENTS_WEBHOOK_KEY.
  */
 export async function POST(request: Request) {
   if (!process.env.DODO_PAYMENTS_API_KEY || !process.env.DODO_PAYMENTS_WEBHOOK_KEY) {
@@ -25,16 +27,23 @@ export async function POST(request: Request) {
     return new Response("Invalid webhook signature", { status: 400 });
   }
 
+  // Any change to a Pro subscription: the event only says which one, its current state is fetched from
+  // Dodo. A failure here throws, so Dodo retries.
+  if (event.type.startsWith("subscription.")) {
+    const id = (event.data as { subscription_id?: string }).subscription_id;
+    if (id && plansEnabled()) await syncSubscription(id);
+    return Response.json({ received: true });
+  }
+
   switch (event.type) {
     case "payment.succeeded": {
       if ((await settlePayment(event.data)) === "paid") await revalidateInvoice(Number(event.data.metadata?.invoice_id));
       break;
     }
     case "payment.failed": {
-      const inv = await get<{ project_id: number; title: string }>(
-        "SELECT project_id, title FROM invoices WHERE id = ?",
-        Number(event.data.metadata?.invoice_id),
-      );
+      const invoiceId = Number(event.data.metadata?.invoice_id);
+      if (!Number.isInteger(invoiceId)) break; // a subscription payment: its own events cover it
+      const inv = await get<{ project_id: number; title: string }>("SELECT project_id, title FROM invoices WHERE id = ?", invoiceId);
       if (inv) await logActivity(inv.project_id, null, `Online payment failed: ${inv.title}`);
       break;
     }

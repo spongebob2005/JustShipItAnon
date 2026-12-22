@@ -229,6 +229,37 @@ CREATE TABLE IF NOT EXISTS contact_confirmations (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_contact_confirmations_user ON contact_confirmations(user_id);
+
+-- Pro subscriptions, as Dodo Payments last reported them (lib/subscriptions.ts). synced_at is when that
+-- report was asked for, so a slower, older answer never overwrites a newer one.
+CREATE TABLE IF NOT EXISTS subscriptions (
+  subscription_id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  customer_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  period_ends_at INTEGER,
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+  synced_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id);
+
+-- A developer's reusable project outlines (Pro). Milestones are one per line.
+CREATE TABLE IF NOT EXISTS project_templates (
+  id INTEGER PRIMARY KEY,
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  summary TEXT,
+  milestones TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_templates_developer ON project_templates(developer_id);
+
+-- One-off facts about this install, such as when paid plans first went live.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `;
 
 /** Columns added after the first release. Each is applied once, to databases that don't have it yet. */
@@ -265,6 +296,14 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   ["users", "tax_id", "ALTER TABLE users ADD COLUMN tax_id TEXT"],
   ["users", "payment_link", "ALTER TABLE users ADD COLUMN payment_link TEXT"],
   ["users", "payment_note", "ALTER TABLE users ADD COLUMN payment_note TEXT"],
+  // When the developer side was turned on. NULL for developers from before paid plans existed, who keep
+  // unlimited projects for free (lib/plans.ts).
+  ["users", "developer_since", "ALTER TABLE users ADD COLUMN developer_since INTEGER"],
+  // Pro: the colour on a developer's invoices, and whether unpaid ones get reminder emails.
+  ["users", "accent_color", "ALTER TABLE users ADD COLUMN accent_color TEXT"],
+  ["users", "invoice_reminders", "ALTER TABLE users ADD COLUMN invoice_reminders INTEGER NOT NULL DEFAULT 0"],
+  // The last reminder sent for an invoice, as days past its due date (-1: none yet).
+  ["invoices", "reminder_stage", "ALTER TABLE invoices ADD COLUMN reminder_stage INTEGER NOT NULL DEFAULT -1"],
   // The developer who runs the project. NULL only before the platform upgrade.
   ["projects", "developer_id", "ALTER TABLE projects ADD COLUMN developer_id INTEGER REFERENCES users(id) ON DELETE CASCADE"],
 ];

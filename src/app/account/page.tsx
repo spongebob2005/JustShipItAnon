@@ -9,7 +9,11 @@ import { requireUser } from "@/lib/auth";
 import { pendingContactEmail } from "@/lib/contact-email";
 import { get } from "@/lib/db";
 import { googleEnabled } from "@/lib/google";
+import { planOf } from "@/lib/plans";
+import { consume } from "@/lib/rate-limit";
+import { syncSubscription } from "@/lib/subscriptions";
 import { InvoiceDetailsForm, type SavedDetails } from "./invoice-details";
+import { PlanSection } from "./plan";
 import { TwoStepSection } from "./two-step";
 
 export const metadata: Metadata = { title: "Account" };
@@ -21,7 +25,7 @@ const GOOGLE_RESULT: Record<string, { ok: boolean; text: string }> = {
   failed: { ok: false, text: "Connecting Google didn't finish. Try again." },
 };
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ google?: string; developer?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ google?: string; developer?: string; plan?: string; subscription_id?: string }> }) {
   const user = await requireUser(undefined, { allowTemporaryPassword: true });
   const setup = Boolean(user.must_change_password);
   const hasPassword = Boolean(user.has_password);
@@ -30,6 +34,18 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const result = GOOGLE_RESULT[params.google ?? ""];
   // Back from "Continue with Google" on the sign-up page with an account that is only a client so far.
   const developerOffer = !user.is_developer && params.developer === "offer";
+  // Back from Dodo's checkout: check the subscription now instead of waiting for the webhook. The id comes
+  // from the address bar, so it only counts if Dodo says it belongs to this account.
+  const returned = params.plan === "done";
+  let plan = user.is_developer ? await planOf(user.id) : null;
+  if (returned && plan?.on && !plan.pro && /^[A-Za-z0-9_-]{1,100}$/.test(params.subscription_id ?? "")) {
+    try {
+      const busy = await consume([[`pro:return:${user.id}`, { limit: 20, windowMs: 60 * 60_000 }]]);
+      if (!busy && (await syncSubscription(params.subscription_id!, user.id))) plan = await planOf(user.id);
+    } catch (e) {
+      console.error("[plans] could not check a finished checkout:", e instanceof Error ? e.message : e);
+    }
+  }
   const invoiceDetails = user.is_developer
     ? await get<SavedDetails>(
         "SELECT business_name, contact_email, invoice_address, tax_id, payment_link, payment_note FROM users WHERE id = ?",
@@ -81,6 +97,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             </Section>
           </div>
         )}
+        {plan?.on && !setup && <PlanSection userId={user.id} plan={plan} returned={returned} />}
         <Section title="Profile">
           <StatefulForm action={updateProfile} submit={<Submit>Save profile</Submit>}>
             <label className="field">

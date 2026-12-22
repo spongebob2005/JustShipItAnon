@@ -48,6 +48,34 @@ export const site = {
     ],
   },
 
+  /** Shown only while paid plans are on (config.ts plansEnabled), along with `withPlans` below. */
+  plans: {
+    title: "Start free. Go Pro when it's busy.",
+    free: {
+      name: "Free",
+      features: ["2 active projects at once", "Unlimited clients, always free for them", "Milestones, versions, reviews and messages", "Invoices with your own payment link"],
+    },
+    pro: {
+      name: "Pro",
+      features: [
+        "Unlimited active projects",
+        "Automatic reminders for unpaid invoices",
+        "Project templates",
+        "Your own colour on invoices, without our name",
+        "All your invoices as a CSV",
+      ],
+    },
+    note: "Shipped and on-hold projects don't count. Cancel Pro any time and nothing is deleted.",
+  },
+
+  /** Replaces the "free for now" lines once paid plans are on. */
+  withPlans: {
+    badge: "Free for up to 2 active projects",
+    ticker: "Free plan, no card needed",
+    moneyPoint: { title: "Free to start", body: "The Free plan needs no card and has no trial clock. Pro is a flat monthly price, however much your clients pay you." },
+    cost: "Free covers 2 active projects at once, with no card. Pro is a monthly plan with unlimited projects, invoice reminders and more. Clients never pay to use it.",
+  },
+
   faq: [
     {
       q: "What does it cost?",

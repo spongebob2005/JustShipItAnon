@@ -31,7 +31,8 @@
 | | |
 |---|---|
 | **Live** | <https://justshipitanon.vercel.app>, on Vercel (functions in Mumbai, `bom1`) with a Turso database |
-| **Who it's for** | Any freelance developer signs up, invites their clients by email, and runs their projects here. Free while it's getting started |
+| **Who it's for** | Any freelance developer signs up, invites their clients by email, and runs their projects here |
+| **Plans** | Free (2 active projects) and Pro (monthly: unlimited projects, invoice reminders, templates, own invoice colour, CSV). Off until Dodo Payments is live; clients are always free |
 | **Sign-in** | Email and password or Google, with optional two-step sign-in through an authenticator app |
 | **Email** | Sent through Brevo's free plan, with a weekly check that keeps the key alive and warns before it expires |
 | **Getting paid** | Each developer adds their own payment link (Stripe, PayPal, Razorpay, Wise…) and the invoice shows it. Money never passes through the site |
@@ -110,7 +111,9 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | email | A Gmail account to send from, with an app password (needs 2-Step Verification). Used instead of Brevo when both are set |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email | Sends through Resend instead (needs a verified domain). Used instead of the others when set |
 | `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key; never anything about a developer's clients |
-| `DODO_PAYMENTS_*` | older invoices only | Online card payments were removed. These keys only let the webhook finish payments started before that; leave them unset on a new install |
+| `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRO_PRODUCT_ID` | paid plans | Sell the Pro plan through Dodo Payments. Plans stay off until all three are set and, in production, `DODO_PAYMENTS_ENVIRONMENT=live_mode`. The Dodo product's price must match `PRO_PRICE` in `src/lib/plans.ts` |
+| `PLANS_ALLOW_TEST_MODE` | staging only | `1` runs plans against Dodo's test mode. Never on the real site: test cards would buy Pro |
+| `DODO_PAYMENTS_PRODUCT_ID` | older invoices only | Lets the webhook finish card payments started before those were removed; leave it unset on a new install |
 
 ## Integrations
 
@@ -204,10 +207,11 @@ A database from the earlier single-studio version upgrades itself on the first s
 | `npm run lint` | ESLint |
 | `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and sign-in redirects. Defaults to `http://localhost:3000`; pass a URL to check a deployment, or `--offline`. Exits non-zero on any failure |
 | `npm run security:attack` | Builds the app, starts it on a throwaway database with a stand-in for Google, and tries to break in: one developer reaching another's projects, clients and invoices by any id, client-only and developer-only actions from the wrong side, invite and sign-up abuse, names that pass for the site, forged requests, script injection, password-guess bursts, two-step codes. Never touches your data, a deployed site or Google. Exits non-zero on any failure |
+| `npm run plans:check` | Builds the app and runs Free and Pro end to end on a throwaway database with a stand-in for Dodo: the project limit under parallel requests, upgrading, forged and late webhooks, Pro features, reminders, and Pro ending. Then checks nothing about plans shows while they're off |
 | `npm run stress` | Builds the app, seeds 5 developers with 30 clients on a throwaway database, and measures pages and actions under rising load, floods the sign-in, message and sign-up forms, sends oversized requests and watches memory |
 | `npm run upgrade:check` | Upgrades a made-up database from the studio version and checks every row survives, once |
 
-Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `security:attack` and `upgrade:check`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
+Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `security:attack`, `plans:check` and `upgrade:check`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
 
 ## Project structure
 

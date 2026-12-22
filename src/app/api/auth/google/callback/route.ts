@@ -104,9 +104,9 @@ async function signUpWithGoogle(identity: { sub: string; email: string; name: st
   const now = Date.now();
   // The sign-up page's terms box was ticked before leaving for Google (checked when the flow started).
   const { changes, id } = await run(
-    `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, email_verified_at, terms_accepted_at, google_sub, google_email)
-     VALUES (?, ?, ?, 'client', ?, 1, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-    identity.email, name, NO_PASSWORD, now, now, now, identity.sub, identity.email,
+    `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, developer_since, email_verified_at, terms_accepted_at, google_sub, google_email)
+     VALUES (?, ?, ?, 'client', ?, 1, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+    identity.email, name, NO_PASSWORD, now, now, now, now, identity.sub, identity.email,
   );
   // Someone made the account a moment ago (another tab, or the sign-up form's link): just sign in again.
   if (!changes) redirect("/login?error=google_failed");
