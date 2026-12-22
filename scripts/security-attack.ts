@@ -628,7 +628,7 @@ async function main() {
     }
     const sneaky = await act("updateInvoiceDetails", details({ business_name: "JustShipIt Anon Billing", password: DEV.pw }), { jar: admin, page: "/account", withState: true });
     check(!saved().b, "a business name that passes for the site is refused", errorOf(sneaky));
-    for (const lookalike of ["JustShipIt\u0410non", "Ju$t Shipl7 Billing", "J\u00fast Sh\u00edp \u00cdt", "Just|ShipIt", "Just+Ship+It", "Just*ShipIt", "Just\u01c0ShipIt", "JU\u01a7TSHIPIT", "Just\u2016ShipIt", "\u{1f179}\u{1f184}\u{1f182}\u{1f183}\u{1f182}\u{1f177}\u{1f178}\u{1f17f}\u{1f178}\u{1f183}", "Ju\u00a7t \u00a7hip It", "J U \u01bc T S H I P I T", "Jus\u02a6hipIt", "JustShip \u2c92\u2ca6", "\ua4d9\ua4f4\ua4e2\ua4d4 \ua4e2\ua4e7\ua4f2\ua4d1 \ua4f2\ua4d4", "JustS\u0127ipIt", "\u13ab\u13cc\u13da\u13a2 \u13da\u13bb\u13a5\u13e2 \u13a5\u13a2"]) {
+    for (const lookalike of ["JustShipIt\u0410non", "Ju$t Shipl7 Billing", "J\u00fast Sh\u00edp \u00cdt", "Just|ShipIt", "Just+Ship+It", "Just*ShipIt", "Just\u01c0ShipIt", "JU\u01a7TSHIPIT", "Just\u2016ShipIt", "\u{1f179}\u{1f184}\u{1f182}\u{1f183}\u{1f182}\u{1f177}\u{1f178}\u{1f17f}\u{1f178}\u{1f183}", "Ju\u00a7t \u00a7hip It", "Ju\u278et \u278eh\u278ap \u278at", "J U \u01bc T S H I P I T", "Jus\u02a6hipIt", "JustShip \u2c92\u2ca6", "\ua4d9\ua4f4\ua4e2\ua4d4 \ua4e2\ua4e7\ua4f2\ua4d1 \ua4f2\ua4d4", "JustS\u0127ipIt", "\u13ab\u13cc\u13da\u13a2 \u13da\u13bb\u13a5\u13e2 \u13a5\u13a2"]) {
       await act("updateInvoiceDetails", details({ business_name: lookalike, password: DEV.pw }), { jar: admin, page: "/account", withState: true });
       check(!saved().b, `…also spelled with lookalike letters (${lookalike})`);
     }

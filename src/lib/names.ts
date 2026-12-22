@@ -63,8 +63,8 @@ function fold(ch: string): Seen[] {
   const lower = ch.toLowerCase();
   const seen = CONFUSABLE.get(ch) ?? CONFUSABLE.get(lower) ?? LOOKALIKES[lower] ?? enclosedLetter(ch);
   if (seen === undefined) {
-    // Any other symbol (emoji, "§", "†"…) might be drawn as a letter somewhere: it can stand for one, or be a gap.
-    return [isLetter(ch) || /\p{N}/u.test(ch) ? { c: lower, soft: false } : { c: ANY, soft: true }];
+    // Any other symbol or digit (emoji, "§", "➎"…) might be drawn as a letter: it can stand for one, or be a gap.
+    return [isLetter(ch) ? { c: lower, soft: false } : { c: ANY, soft: true }];
   }
   // Strokes ("ǀ", "‖"…) pass for i or l, or for a separator like "|".
   if (/^[l1|!]+$/.test(seen)) return Array.from(seen, () => ({ c: STROKE, soft: true }));
