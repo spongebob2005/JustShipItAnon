@@ -96,6 +96,8 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
 
   if (emailMode() === "outbox") {
     await record("logged");
+    // `npm run dev` with no email service: print it, so sign-up and reset links can be followed locally.
+    if (process.env.NODE_ENV === "development") console.info(`\n[email, not sent] To: ${msg.to}\nSubject: ${msg.subject}\n\n${msg.text}\n`);
     return;
   }
   try {
