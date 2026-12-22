@@ -19,13 +19,16 @@ export function InvoiceDetailsForm({
   name,
   pending,
   needsPassword,
+  confirmed,
 }: {
   saved: SavedDetails;
   name: string;
   /** A new contact email still waiting for its confirmation click. */
   pending: string | null;
-  /** The account has a password, so changing where clients pay or reply asks for it. */
+  /** The account has a password, so saving changes asks for it. */
   needsPassword: boolean;
+  /** The contact email invoices show now (confirmed). */
+  confirmed?: string | null;
 }) {
   const [state, action] = useActionState(updateInvoiceDetails, undefined);
   const v = (k: keyof SavedDetails) => (state?.error ? state.fields?.[k] : undefined) ?? saved[k] ?? "";
@@ -48,7 +51,8 @@ export function InvoiceDetailsForm({
         </span>
         {pending && (
           <span role="status" className="text-xs font-semibold text-warn">
-            Waiting for you to confirm {pending}: open the link we sent there.
+            Waiting for you to confirm {pending}: open the link we sent there. Until then, invoices show{" "}
+            {confirmed ? confirmed : "no email"}.
           </span>
         )}
       </label>
@@ -73,7 +77,7 @@ export function InvoiceDetailsForm({
         <label className="field">
           <span className="label">Current password</span>
           <input name="password" type="password" maxLength={200} autoComplete="current-password" className="input" />
-          <span className="text-xs text-muted">Needed when you change the payment link, payment instructions or contact email.</span>
+          <span className="text-xs text-muted">Needed to save any change here.</span>
         </label>
       )}
       <FormNote state={state} />

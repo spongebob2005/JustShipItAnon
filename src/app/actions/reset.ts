@@ -67,6 +67,8 @@ export async function resetPassword(_: FormState, formData: FormData): Promise<F
   await endAllSessions(userId);
   await run("DELETE FROM login_challenges WHERE user_id = ?", userId);
   await run("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'", userId);
+  // A contact email someone else asked for while they held the account doesn't survive the reset.
+  await run("DELETE FROM contact_confirmations WHERE user_id = ?", userId);
   const row = await get<{ email: string }>("SELECT email FROM users WHERE id = ?", userId);
   // Failed sign-ins before the reset shouldn't keep the owner out with their new password.
   if (row) await reset(`login:acct:${row.email.toLowerCase()}`);

@@ -22,7 +22,7 @@ import { sendResetLink } from "@/lib/account-email";
 import { get, run } from "@/lib/db";
 import { clientIp, consume, type Limit, refund, reset, waitMessage } from "@/lib/rate-limit";
 import { hashPassword, hashPasswordSync, MAX_PASSWORD_LENGTH, needsRehash, NO_PASSWORD, PasswordChecksBusy, verifyPassword } from "@/lib/password";
-import { checkCurrentPassword, PASSWORD_CHECKS_PER_USER } from "@/lib/password-check";
+import { checkCurrentPassword, hasPassword, PASSWORD_CHECKS_PER_USER } from "@/lib/password-check";
 import { safeRedirectPath } from "@/lib/security";
 import { newTotpSecret, verifyTotp } from "@/lib/totp";
 import type { FormState } from "@/lib/types";
@@ -180,7 +180,6 @@ export async function logout() {
 
 const PasswordChange = z
   .object({
-    // Empty for accounts that only sign in with Google: they have no current password.
     current: z.string().default(""),
     next: z
       .string()
@@ -200,12 +199,13 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   if (wait) return { error: waitMessage(wait) };
 
   const row = await get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id);
-  // A Google-only account sets its first password without one (signing in with Google proved who they are).
-  const settingFirstPassword = row?.password_hash === NO_PASSWORD;
-  if (!settingFirstPassword && !parsed.data.current) return { error: "Enter your current password." };
+  // A Google-only account has no password to check, and a session alone isn't proof enough to give it
+  // one (that password then unlocks payment-detail changes), so its first password comes by email link.
+  if (!row || row.password_hash === NO_PASSWORD) return { error: "Use “Email me a link” to set your first password." };
+  if (!parsed.data.current) return { error: "Enter your current password." };
   let matches: boolean;
   try {
-    matches = settingFirstPassword || (!!row && (await verifyPassword(parsed.data.current, row.password_hash)));
+    matches = await verifyPassword(parsed.data.current, row.password_hash);
   } catch (e) {
     if (e instanceof PasswordChecksBusy) return { error: "The server is busy. Try again in a few seconds." };
     throw e;
@@ -217,9 +217,9 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
   await run("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?", await hashPassword(parsed.data.next), user.id);
   // Sign out every other device (anyone holding an old session loses it) and give this browser a fresh session.
   await endAllSessions(user.id);
+  await run("DELETE FROM contact_confirmations WHERE user_id = ?", user.id);
   await createSession(user.id);
   if (user.must_change_password) redirect(homeFor(user));
-  if (settingFirstPassword) return { ok: true, message: "Password set. You can now sign in with your email and password, or with Google." };
   return { ok: true, message: "Password updated. Every other device has been signed out." };
 }
 
@@ -237,6 +237,17 @@ export async function updateProfile(_: FormState, formData: FormData): Promise<F
   const { name, company } = parsed.data;
   await run("UPDATE users SET name = ?, company = ? WHERE id = ?", name, company || null, user.id);
   return { ok: true, message: "Profile saved." };
+}
+
+/** Google-only accounts get their first password through a link to their sign-in address. */
+export async function emailSetPasswordLink(): Promise<FormState> {
+  const user = await requireUser();
+  if (await hasPassword(user.id)) return { error: "This account already has a password: change it above." };
+  if (await consume([[`reset:email:${user.email.toLowerCase()}`, RESET_LINKS_ON_SIGN_IN]])) {
+    return { error: "We've sent several links in the last hour. Use the newest one, or try again later." };
+  }
+  after(() => sendResetLink(user));
+  return { ok: true, message: `We sent a link to ${user.email}. It works once, for an hour.` };
 }
 
 /** Disconnects Google from this account. Only with a password set, so nobody is locked out. */

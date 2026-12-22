@@ -48,14 +48,24 @@ function isHttpsUrl(value: string) {
 
 const FIELDS = ["business_name", "contact_email", "invoice_address", "tax_id", "payment_link", "payment_note"] as const;
 
-type Current = { contact_email: string | null; payment_link: string | null; payment_note: string | null; pending: string | null };
+/** How each field is named in the "your details changed" email. */
+const LABELS: Record<(typeof FIELDS)[number], string> = {
+  business_name: "name or business name",
+  contact_email: "contact email",
+  invoice_address: "address",
+  tax_id: "tax ID",
+  payment_link: "payment link",
+  payment_note: "payment instructions",
+};
+
+type Saved = Record<(typeof FIELDS)[number], string | null> & { pending: string | null };
 
 /**
  * A developer's issuer and payment details, shown on every invoice they send.
  *
- * Changing where clients pay or reply (payment link, instructions, contact email) needs the current
- * password, and the sign-in address is told about payment changes, so a stolen session can't quietly
- * send a developer's clients' money elsewhere. A new contact email is only used once its inbox confirms it.
+ * Any change needs the current password (Google-only accounts set one first, by email link), and the
+ * sign-in address is told about it, so a stolen session can't quietly change who clients pay, or
+ * where their replies go. A new contact email is only used once its inbox confirms it.
  */
 export async function updateInvoiceDetails(_: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser("studio");
@@ -64,20 +74,26 @@ export async function updateInvoiceDetails(_: FormState, formData: FormData): Pr
   if (!parsed.success) return { error: parsed.error.issues[0].message, fields };
   const d = { ...parsed.data, contact_email: parsed.data.contact_email.toLowerCase() };
 
-  const now = await get<Current>(
-    `SELECT contact_email, payment_link, payment_note,
-            (SELECT email FROM contact_confirmations c WHERE c.user_id = u.id ORDER BY expires_at DESC LIMIT 1) AS pending
+  const now = await get<Saved>(
+    `SELECT business_name, contact_email, invoice_address, tax_id, payment_link, payment_note,
+            (SELECT email FROM contact_confirmations c WHERE c.user_id = u.id AND c.expires_at > ? ORDER BY expires_at DESC LIMIT 1) AS pending
        FROM users u WHERE id = ?`,
-    user.id,
+    Date.now(), user.id,
   );
   if (!now) return { error: "Account not found." };
 
-  const paymentChanged = (d.payment_link || null) !== now.payment_link || (d.payment_note || null) !== now.payment_note;
+  const changed = (["business_name", "invoice_address", "tax_id", "payment_link", "payment_note"] as const).filter((k) => (d[k] || null) !== now[k]);
+  // The address on the form counts as unchanged when it's the confirmed one or the one waiting for its click.
   const contactChanged = d.contact_email !== (now.contact_email ?? "") && d.contact_email !== (now.pending ?? "");
-  if ((paymentChanged || contactChanged) && (await hasPassword(user.id))) {
-    const error = await checkCurrentPassword(user.id, formData);
-    if (error) return { error: `${error} It's needed to change the payment details or contact email.`, fields };
+  // A waiting confirmation stops working as soon as the form asks for any other address (the confirmed one included).
+  const dropPending = Boolean(now.pending) && d.contact_email !== now.pending;
+  if (changed.length === 0 && !contactChanged && !dropPending) return { ok: true, message: "Nothing to save: these are your current details." };
+
+  if (!(await hasPassword(user.id))) {
+    return { error: "Set a password first (Account → Set a password): changing invoice details needs it.", fields };
   }
+  const passwordError = await checkCurrentPassword(user.id, formData);
+  if (passwordError) return { error: `${passwordError} It's needed to change your invoice details.`, fields };
 
   // A new address other than the (already confirmed) sign-in email waits for a click from its inbox.
   const needsConfirming = contactChanged && d.contact_email !== "" && d.contact_email !== user.email.toLowerCase();
@@ -92,8 +108,10 @@ export async function updateInvoiceDetails(_: FormState, formData: FormData): Pr
       "UPDATE users SET business_name = ?, invoice_address = ?, tax_id = ?, payment_link = ?, payment_note = ? WHERE id = ? AND is_developer = 1",
       d.business_name || null, d.invoice_address || null, d.tax_id || null, d.payment_link || null, d.payment_note || null, user.id,
     );
-    if (contactChanged) {
+    if (contactChanged || dropPending) {
       await run("DELETE FROM contact_confirmations WHERE user_id = ? OR expires_at < ?", user.id, Date.now());
+    }
+    if (contactChanged) {
       if (token) {
         await run(
           "INSERT INTO contact_confirmations (token_hash, user_id, email, expires_at) VALUES (?, ?, ?, ?)",
@@ -125,16 +143,17 @@ export async function updateInvoiceDetails(_: FormState, formData: FormData): Pr
       },
     ]);
   }
-  if (paymentChanged) {
+  if (changed.length > 0 || contactChanged) {
+    const what = [...changed.map((k) => LABELS[k]), ...(contactChanged ? [d.contact_email ? "contact email (waiting for confirmation)" : "contact email (removed)"] : [])];
     queueEmails([
       renderEmail({
         to: user.email,
-        subject: "Your payment details changed",
-        heading: "Your payment details changed",
+        subject: "Your invoice details changed",
+        heading: "Your invoice details changed",
         paragraphs: [
           `Hi ${user.name.split(" ")[0]},`,
-          "The payment link or payment instructions on your JustShipItAnon invoices were just changed. Your clients now see the new ones on every unpaid invoice.",
-          "If you didn't make this change, choose a new password now (it signs out every other device), then put your payment details back in Account.",
+          `These were just changed in your JustShipItAnon invoice details: ${what.join(", ")}. Your clients see the new details on every invoice.`,
+          "If you didn't make this change, choose a new password now (it signs out every other device), then put your details back in Account.",
         ],
         cta: { label: "Check your details", url: `${base}/account` },
       }),

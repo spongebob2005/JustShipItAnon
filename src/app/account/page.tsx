@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { changePassword, unlinkGoogle, updateProfile } from "@/app/actions/auth";
+import { changePassword, emailSetPasswordLink, unlinkGoogle, updateProfile } from "@/app/actions/auth";
 import { AppShell } from "@/components/app-shell";
 import { StatefulForm, Submit } from "@/components/forms";
 import { PageHeader, Section } from "@/components/ui";
@@ -31,6 +31,10 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         user.id,
       )
     : undefined;
+  // The form shows an address still waiting for its click, so saving other fields keeps that request.
+  const pendingContact = invoiceDetails ? await pendingContactEmail(user.id) : null;
+  const confirmedContact = invoiceDetails?.contact_email ?? null;
+  if (invoiceDetails && pendingContact) invoiceDetails.contact_email = pendingContact;
 
   return (
     <AppShell user={user}>
@@ -62,31 +66,33 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
         <Section title={setup ? "Choose your password" : hasPassword ? "Change password" : "Set a password"}>
           {!hasPassword && (
-            <p className="mb-4 text-sm text-ink-2">
-              You sign in with Google. Set a password to also sign in with {user.email}.
-            </p>
+            <StatefulForm action={emailSetPasswordLink} submit={<Submit pendingText="Sending…">Email me a link</Submit>}>
+              <p className="text-sm text-ink-2">
+                You sign in with Google. To also sign in with {user.email} and a password, we&apos;ll email you a link to set one there.
+              </p>
+            </StatefulForm>
           )}
-          <StatefulForm action={changePassword} submit={<Submit>{hasPassword ? "Update password" : "Set password"}</Submit>}>
-            {hasPassword && (
+          {hasPassword && (
+            <StatefulForm action={changePassword} submit={<Submit>Update password</Submit>}>
               <label className="field">
                 <span className="label">{setup ? "Temporary password" : "Current password"}</span>
                 <input name="current" type="password" required autoComplete="current-password" className="input" />
               </label>
-            )}
-            <label className="field">
-              <span className="label">New password (8+ characters)</span>
-              <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
-            </label>
-            <label className="field">
-              <span className="label">Confirm new password</span>
-              <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
-            </label>
-          </StatefulForm>
+              <label className="field">
+                <span className="label">New password (8+ characters)</span>
+                <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+              </label>
+              <label className="field">
+                <span className="label">Confirm new password</span>
+                <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+              </label>
+            </StatefulForm>
+          )}
         </Section>
 
         {invoiceDetails && (
           <Section title="Invoice details">
-            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} pending={await pendingContactEmail(user.id)} needsPassword={hasPassword} />
+            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} pending={pendingContact} confirmed={confirmedContact} needsPassword={hasPassword} />
           </Section>
         )}
 
