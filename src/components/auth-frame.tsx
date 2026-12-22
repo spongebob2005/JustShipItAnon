@@ -16,7 +16,7 @@ const SAMPLE_ROUTE = [
 export async function AuthFrame({ title, intro, children }: { title: string; intro?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="grid min-h-dvh grid-cols-1 lg:grid-cols-[1fr_minmax(28rem,36rem)]">
-      <section className="band relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-paper lg:flex" aria-hidden>
+      <section className="band relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-paper lg:flex" inert>
         <Logo invert />
         <div className="max-w-xl">
           <p className="display text-5xl xl:text-6xl">Every project, stop by stop.</p>

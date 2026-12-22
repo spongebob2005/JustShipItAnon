@@ -52,7 +52,7 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
     <AuthFrame title="Check your inbox" intro={<>We sent a link to <span className="font-semibold">{user.email}</span>. Open it to confirm your address.</>}>
       <StatefulForm action={resendVerification} className="mt-8 grid gap-3" submit={<Submit className="btn w-full" pendingText="Sending…">Send a new link</Submit>} />
       <form action={logout} className="mt-6 border-t-2 border-line pt-5 text-sm text-ink-2">
-        Wrong address? <button className="font-semibold underline underline-offset-2 hover:text-signal">Sign out</button> and create the
+        Wrong address? <button className="font-semibold underline underline-offset-2 hover:text-signal-text">Sign out</button> and create the
         account again with the right one.
       </form>
     </AuthFrame>

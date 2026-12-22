@@ -15,7 +15,7 @@ export function ListFilters({
 }) {
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3">
-      <form action={path} className="flex min-w-64 flex-1 gap-2">
+      <form action={path} className="flex min-w-full flex-1 gap-2 sm:min-w-80">
         {query.status && <input type="hidden" name="status" value={query.status} />}
         <input type="search" name="q" defaultValue={query.q} placeholder={placeholder} maxLength={100} className="input flex-1 !py-1.5 text-sm" />
         <button className="btn btn-sm">Search</button>
@@ -27,7 +27,8 @@ export function ListFilters({
             <Link
               key={s.value}
               href={listHref(path, { q: query.q }, { status: s.value })}
-              className={`border-2 px-2 py-0.5 font-semibold ${query.status === s.value ? "border-ink bg-ink text-paper" : "border-line hover:border-ink"}`}
+              aria-current={query.status === s.value ? "page" : undefined}
+              className={`border-2 px-2.5 py-1 font-semibold ${query.status === s.value ? "border-ink bg-ink text-paper" : "border-line hover:border-ink"}`}
             >
               {s.label}
             </Link>

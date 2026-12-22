@@ -32,9 +32,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const hasPaymentDetails = Boolean(payHost || inv.payment_note);
 
   return (
-    <div className="min-h-dvh px-5 py-10 print:p-0">
+    <main className="min-h-dvh px-5 py-10 print:p-0">
       <div className="no-print mx-auto mb-6 flex max-w-3xl items-center justify-between">
-        <Link href={back} className="label hover:!text-signal">← Back to project</Link>
+        <Link href={back} className="label hover:!text-signal-text">← Back to project</Link>
         <PrintButton />
       </div>
       {!isClient && unpaid && !hasPaymentDetails && (
@@ -43,7 +43,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <Link href="/account" className="underline">Account → Invoice details</Link>.
         </p>
       )}
-      <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-8 sm:p-12 print:border-0" style={accent ? { borderTop: `10px solid ${accent}` } : undefined}>
+      <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-6 sm:p-12 print:border-0" style={accent ? { borderTop: `10px solid ${accent}` } : undefined}>
         <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-ink pb-8">
           <div className="min-w-0">
             <p className="label">From</p>
@@ -52,8 +52,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             {inv.issuer_email && <p className="mt-1 break-all text-sm text-muted">{inv.issuer_email}</p>}
             {inv.issuer_tax_id && <p className="mt-1 text-sm text-muted">Tax ID: {inv.issuer_tax_id}</p>}
           </div>
-          <div className="text-right">
-            <p className="display text-4xl">Invoice</p>
+          <div className="sm:text-right">
+            <h1 className="display text-4xl">Invoice</h1>
             <p className="mt-1 font-mono text-sm">{code}</p>
             <p className={`mt-3 inline-block border-2 px-3 py-1 font-mono text-sm font-bold tone-${st.tone}`}>{inv.status === "paid" ? "PAID" : st.label.toUpperCase()}</p>
           </div>
@@ -132,13 +132,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           {!pro && (
             <p className="mt-4 text-xs">
               Sent via{" "}
-              <Link href="/" className="font-semibold hover:!text-signal">
-                JustShipIt<span className="text-signal">/</span>Anon
+              <Link href="/" className="font-semibold hover:!text-signal-text">
+                JustShipIt<span className="text-signal-text">/</span>Anon
               </Link>
             </p>
           )}
         </footer>
       </article>
-    </div>
+    </main>
   );
 }

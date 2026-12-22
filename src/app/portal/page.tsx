@@ -41,8 +41,8 @@ export default async function PortalHome() {
           <h2 id="needs-you" className="text-lg font-bold">Needs you</h2>
           <ul className="mt-3 divide-y-2 divide-ink border-2 border-ink bg-card shadow-[5px_5px_0_var(--signal)]">
             {reviews.map((d) => (
-              <li key={`d${d.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-                <div className="min-w-0 flex-1">
+              <li key={`d${d.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+                <div className="min-w-0 flex-1 basis-60">
                   <p className="font-semibold">
                     Review {d.title}
                     {d.version > 1 && <span className="font-normal text-muted"> (version {d.version})</span>}
@@ -55,8 +55,8 @@ export default async function PortalHome() {
               </li>
             ))}
             {dueInvoices.map((i) => (
-              <li key={`i${i.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-                <div className="min-w-0 flex-1">
+              <li key={`i${i.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+                <div className="min-w-0 flex-1 basis-60">
                   <p className="font-semibold">Pay {i.title}</p>
                   <p className="text-sm text-muted">
                     {i.project_name}, {i.due_date ? `due ${day(i.due_date)}` : "due now"}
@@ -90,13 +90,13 @@ export default async function PortalHome() {
                   <li key={p.id} className="card p-5 sm:p-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-mono text-xs font-semibold text-signal">{projectCode(p.id)} · with {p.developer_name}</p>
+                        <p className="font-mono text-xs font-semibold text-signal-text">{projectCode(p.id)} · with {p.developer_name}</p>
                         <h3 className="display mt-1 text-2xl">
-                          <Link href={`/portal/projects/${p.id}`} className="hover:text-signal">{p.name}</Link>
+                          <Link href={`/portal/projects/${p.id}`} className="hover:text-signal-text">{p.name}</Link>
                         </h3>
                       </div>
                       <div className="flex items-center gap-3">
-                        {p.awaiting_review > 0 && <span className="text-sm font-bold text-signal">{p.awaiting_review} to review</span>}
+                        {p.awaiting_review > 0 && <span className="text-sm font-bold text-signal-text">{p.awaiting_review} to review</span>}
                         <Badge tone={st.tone}>{st.label}</Badge>
                       </div>
                     </div>
@@ -146,7 +146,7 @@ export default async function PortalHome() {
                   <span className={`absolute -left-[5px] top-1.5 size-2 ${i === 0 ? "bg-signal" : "bg-ink"}`} aria-hidden />
                   <p className="text-sm">{a.message}</p>
                   <p className="mt-0.5 text-xs text-muted">
-                    <Link href={`/portal/projects/${a.project_id}`} className="hover:text-signal">{a.project_name}</Link>, {ago(a.created_at)}
+                    <Link href={`/portal/projects/${a.project_id}`} className="hover:text-signal-text">{a.project_name}</Link>, {ago(a.created_at)}
                   </p>
                 </li>
               ))}

@@ -34,7 +34,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
                 <Link
                   href={`/studio/projects/new?${new URLSearchParams({ template: String(t.id), ...(client ? { client } : {}) })}`}
                   aria-current={t.id === template?.id ? "true" : undefined}
-                  className={`min-w-0 break-words text-sm font-semibold hover:text-signal ${t.id === template?.id ? "text-signal" : "underline underline-offset-2"}`}
+                  className={`min-w-0 break-words text-sm font-semibold hover:text-signal-text ${t.id === template?.id ? "text-signal-text" : "underline underline-offset-2"}`}
                 >
                   {t.name}{t.id === template?.id ? " (filled in below)" : ""}
                 </Link>

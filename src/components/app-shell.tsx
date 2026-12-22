@@ -16,7 +16,7 @@ async function navFor(user: User, area: Area): Promise<NavItem[]> {
       { href: "/studio/projects/new", label: "New project" },
       { href: "/studio/clients", label: "Clients" },
       { href: "/studio/invoices", label: "Invoices" },
-      { href: "/account", label: "Account" },
+      { href: "/account", label: "Account", wideOnly: true },
     ];
   }
   const counts = await get<{ reviews: number; invoices: number }>(
@@ -30,7 +30,7 @@ async function navFor(user: User, area: Area): Promise<NavItem[]> {
   return [
     { href: "/portal", label: "Overview", exact: true, count: waiting, countLabel: "waiting on you" },
     { href: "/portal/invoices", label: "Invoices", count: dueInvoices, countLabel: "to pay" },
-    { href: "/account", label: "Account" },
+    { href: "/account", label: "Account", wideOnly: true },
   ];
 }
 
@@ -49,18 +49,18 @@ export async function AppShell({ user, area, children }: { user: User; area?: Ar
   const showSwitch = Boolean(user.is_developer) && (await alsoAClient(user));
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[15.5rem_minmax(0,1fr)]">
-      <aside className="no-print sticky top-0 z-40 flex flex-col border-b-2 border-ink bg-paper md:h-dvh md:border-b-0 md:border-r-2">
-        <div className="flex items-center justify-between gap-3 px-5 py-4 md:py-6">
+    <div className="min-h-dvh md:grid md:grid-cols-[16.5rem_minmax(0,1fr)]">
+      <aside aria-label="Sidebar" className="no-print flex flex-col border-b-2 border-ink bg-paper md:sticky md:top-0 md:z-40 md:h-dvh md:border-b-0 md:border-r-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 py-4 md:py-6">
           <Logo href={`/${side}`} />
-          {studio && <span className="bg-signal px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">STUDIO</span>}
+          {studio && !showSwitch && <span className="bg-signal px-1.5 py-0.5 font-mono text-[10px] font-bold text-signal-ink">STUDIO</span>}
         </div>
         {showSwitch && (
           <nav aria-label="Switch side" className="mx-5 mb-3 grid grid-cols-2 border-2 border-ink text-center text-xs font-semibold">
-            <Link href="/studio" aria-current={studio ? "page" : undefined} className={`px-2 py-1.5 ${studio ? "bg-ink text-paper" : "hover:text-signal"}`}>
+            <Link href="/studio" aria-current={studio ? "page" : undefined} className={`px-2 py-1.5 ${studio ? "bg-ink text-paper" : "hover:text-signal-text"}`}>
               Studio
             </Link>
-            <Link href="/portal" aria-current={!studio ? "page" : undefined} className={`px-2 py-1.5 ${!studio ? "bg-ink text-paper" : "hover:text-signal"}`}>
+            <Link href="/portal" aria-current={!studio ? "page" : undefined} className={`px-2 py-1.5 ${!studio ? "bg-ink text-paper" : "hover:text-signal-text"}`}>
               Portal
             </Link>
           </nav>
@@ -79,7 +79,7 @@ export async function AppShell({ user, area, children }: { user: User; area?: Ar
           </div>
         </div>
         <div className="flex items-center justify-between gap-3 border-t-2 border-ink px-5 py-2 text-sm md:hidden">
-          <Link href="/account" className="truncate font-semibold">{user.name}</Link>
+          <Link href="/account" className="min-w-0 truncate py-1 font-semibold underline underline-offset-2">Account<span className="font-normal text-muted"> · {user.name}</span></Link>
           <div className="flex items-center gap-2">
             <ThemeToggle initial={theme} compact />
             <form action={logout}>

@@ -22,7 +22,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <Logo />
           <nav className="hidden items-center gap-6 text-sm font-semibold lg:flex">
             {nav.map((n) => (
-              <Link key={n.href} href={n.href} className="hover:text-signal">
+              <Link key={n.href} href={n.href} className="hover:text-signal-text">
                 {n.label}
               </Link>
             ))}
@@ -53,24 +53,24 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             <p className="mt-4 max-w-sm text-sm text-paper/70">{site.pitch}</p>
           </div>
           <div className="grid content-start gap-2 text-sm">
-            <p className="label !text-paper/50">Product</p>
+            <p className="label !text-paper/65">Product</p>
             {nav.map((n) => (
-              <Link key={n.href} href={n.href} className="hover:text-signal">
+              <Link key={n.href} href={n.href} className="hover:text-signal-text">
                 {n.label}
               </Link>
             ))}
           </div>
           <div className="grid content-start gap-2 text-sm">
-            <p className="label !text-paper/50">Account</p>
-            <Link href="/signup" className="hover:text-signal">Create a developer account</Link>
-            <Link href="/login" className="hover:text-signal">Sign in</Link>
-            <a href={`mailto:${site.email}`} className="break-all hover:text-signal">{site.email}</a>
-            <Link href="/privacy" className="hover:text-signal">Privacy notice</Link>
-            <Link href="/terms" className="hover:text-signal">Terms</Link>
+            <p className="label !text-paper/65">Account</p>
+            <Link href="/signup" className="hover:text-signal-text">Create a developer account</Link>
+            <Link href="/login" className="hover:text-signal-text">Sign in</Link>
+            <a href={`mailto:${site.email}`} className="break-all hover:text-signal-text">{site.email}</a>
+            <Link href="/privacy" className="hover:text-signal-text">Privacy notice</Link>
+            <Link href="/terms" className="hover:text-signal-text">Terms</Link>
           </div>
         </div>
         <div className="border-t border-paper/15">
-          <p className="label mx-auto max-w-7xl px-5 py-5 !text-paper/40">
+          <p className="label mx-auto max-w-7xl px-5 py-5 !text-paper/65">
             © {new Date().getFullYear()} {site.name} · Shipped, not signed.
           </p>
         </div>

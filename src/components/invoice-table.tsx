@@ -8,7 +8,7 @@ export function InvoiceTable({ invoices, area }: { invoices: InvoiceRow[]; area:
   const studio = area === "studio";
   if (invoices.length === 0) return <Empty>No invoices yet.</Empty>;
   return (
-    <div className="card relative overflow-x-auto">
+    <div className="card scroll-x relative">
       <table className="table min-w-[680px]">
         <thead>
           <tr>
@@ -25,15 +25,15 @@ export function InvoiceTable({ invoices, area }: { invoices: InvoiceRow[]; area:
             <tr key={i.id} className="hover:bg-paper-2">
               <td>
                 <Link href={`/invoices/${i.id}`} className="group block">
-                  <span className="font-mono text-xs text-signal">{invoiceCode(i.id, i.created_at)}</span>
+                  <span className="whitespace-nowrap font-mono text-xs text-signal-text">{invoiceCode(i.id, i.created_at)}</span>
                   <span className="block font-bold group-hover:underline">{i.title}</span>
                 </Link>
               </td>
               <td>
-                <Link href={`/${area}/projects/${i.project_id}`} className="hover:text-signal">{i.project_name}</Link>
+                <Link href={`/${area}/projects/${i.project_id}`} className="hover:text-signal-text">{i.project_name}</Link>
               </td>
               {studio && <td>{i.client_company ?? i.client_name}</td>}
-              <td className="font-mono text-xs">{i.status === "paid" ? `paid ${day(i.paid_at)}${i.paid_via === "online" ? " · online" : ""}` : day(i.due_date)}</td>
+              <td className="whitespace-nowrap font-mono text-xs">{i.status === "paid" ? `paid ${day(i.paid_at)}${i.paid_via === "online" ? " · online" : ""}` : day(i.due_date)}</td>
               <td><Badge tone={invoiceStatus[i.status].tone}>{invoiceStatus[i.status].label}</Badge></td>
               <td className="text-right font-mono font-bold">{money(i.amount_cents)}</td>
             </tr>

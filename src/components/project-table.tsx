@@ -6,14 +6,14 @@ import { Badge, Empty, Progress } from "./ui";
 export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base: "/studio/projects" | "/portal/projects" }) {
   if (projects.length === 0) return <Empty>No projects yet.</Empty>;
   return (
-    <div className="card relative overflow-x-auto">
+    <div className="card scroll-x relative">
       <table className="table min-w-[720px]">
         <thead>
           <tr>
             <th>Project</th>
             {base === "/studio/projects" && <th>Client</th>}
             <th>Status</th>
-            <th className="w-48">Progress</th>
+            <th className="w-36">Progress</th>
             <th>Ship date</th>
             <th>Waiting</th>
           </tr>
@@ -26,7 +26,7 @@ export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base:
               <tr key={p.id} className="hover:bg-paper-2">
                 <td>
                   <Link href={`${base}/${p.id}`} className="group block">
-                    <span className="font-mono text-xs text-signal">{projectCode(p.id)}</span>
+                    <span className="font-mono text-xs text-signal-text">{projectCode(p.id)}</span>
                     <span className="block font-bold group-hover:underline">{p.name}</span>
                   </Link>
                 </td>
@@ -38,7 +38,7 @@ export function ProjectTable({ projects, base }: { projects: ProjectRow[]; base:
                     <span className="w-9 text-right font-mono text-xs">{progress}%</span>
                   </div>
                 </td>
-                <td className="font-mono text-xs">{day(p.due_date)}</td>
+                <td className="whitespace-nowrap font-mono text-xs">{day(p.due_date)}</td>
                 <td>
                   {p.awaiting_review > 0 ? <Badge tone="warn">{p.awaiting_review} review</Badge> : <span className="text-muted">—</span>}
                 </td>

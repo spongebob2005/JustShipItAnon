@@ -77,9 +77,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           developer side below.
         </p>
       )}
-      <div className="grid gap-6 grid-cols-1 lg:grid-cols-2">
+      <div className="grid items-start gap-6 grid-cols-1 lg:grid-cols-2">
         {!user.is_developer && !setup && (
-          <div id="developer" className={developerOffer ? "scroll-mt-6 lg:col-span-2" : "scroll-mt-6"}>
+          <div id="developer" className="scroll-mt-6 lg:col-span-2">
             <Section title="Developer side">
               <StatefulForm action={becomeDeveloper} submit={<Submit pendingText="Turning on…">Turn on the developer side</Submit>}>
                 <p className="text-sm text-ink-2">
@@ -98,78 +98,82 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           </div>
         )}
         {plan?.on && !setup && <PlanSection userId={user.id} plan={plan} returned={returned} />}
-        <Section title="Profile">
-          <StatefulForm action={updateProfile} submit={<Submit>Save profile</Submit>}>
-            <label className="field">
-              <span className="label">Name</span>
-              <input name="name" defaultValue={user.name} required maxLength={120} className="input" />
-            </label>
-            <label className="field">
-              <span className="label">Company</span>
-              <input name="company" defaultValue={user.company ?? ""} maxLength={160} className="input" />
-            </label>
-          </StatefulForm>
-        </Section>
-
-        <Section title={setup ? "Choose your password" : hasPassword ? "Change password" : "Set a password"}>
-          {!hasPassword && (
-            <StatefulForm action={emailSetPasswordLink} submit={<Submit pendingText="Sending…">Email me a link</Submit>}>
-              <p className="text-sm text-ink-2">
-                You sign in with Google. To also sign in with {user.email} and a password, we&apos;ll email you a link to set one there.
-              </p>
-            </StatefulForm>
-          )}
-          {hasPassword && (
-            <StatefulForm action={changePassword} submit={<Submit>Update password</Submit>}>
+        <div className="grid gap-6">
+          <Section title="Profile">
+            <StatefulForm action={updateProfile} submit={<Submit>Save profile</Submit>}>
               <label className="field">
-                <span className="label">{setup ? "Temporary password" : "Current password"}</span>
-                <input name="current" type="password" required autoComplete="current-password" className="input" />
+                <span className="label">Name</span>
+                <input name="name" defaultValue={user.name} required maxLength={120} className="input" />
               </label>
               <label className="field">
-                <span className="label">New password (8+ characters)</span>
-                <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
-              </label>
-              <label className="field">
-                <span className="label">Confirm new password</span>
-                <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+                <span className="label">Company</span>
+                <input name="company" defaultValue={user.company ?? ""} maxLength={160} className="input" />
               </label>
             </StatefulForm>
-          )}
-        </Section>
-
-        {invoiceDetails && (
-          <Section title="Invoice details">
-            <InvoiceDetailsForm saved={invoiceDetails} name={user.name} pending={pendingContact} confirmed={confirmedContact} needsPassword={hasPassword} />
           </Section>
-        )}
 
-        {!setup && <TwoStepSection user={user} />}
+          {invoiceDetails && (
+            <Section title="Invoice details">
+              <InvoiceDetailsForm saved={invoiceDetails} name={user.name} pending={pendingContact} confirmed={confirmedContact} needsPassword={hasPassword} />
+            </Section>
+          )}
+        </div>
 
-        {/* Google sign-in skips the two-step code, so accounts with two-step on don't use it. */}
-        {!user.two_step && (google || user.google_email) && (
-          <Section title="Google sign-in">
-            {user.google_email ? (
-              <>
-                <p className="text-sm">
-                  Connected to <span className="font-semibold">{user.google_email}</span>. Use &ldquo;Continue with Google&rdquo; on the
-                  sign-in page.
+        <div className="grid gap-6">
+          <Section title={setup ? "Choose your password" : hasPassword ? "Change password" : "Set a password"}>
+            {!hasPassword && (
+              <StatefulForm action={emailSetPasswordLink} submit={<Submit pendingText="Sending…">Email me a link</Submit>}>
+                <p className="text-sm text-ink-2">
+                  You sign in with Google. To also sign in with {user.email} and a password, we&apos;ll email you a link to set one there.
                 </p>
-                {hasPassword ? (
-                  <StatefulForm action={unlinkGoogle} className="mt-4 grid gap-3" submit={<Submit className="btn btn-sm">Disconnect Google</Submit>}>
-                    {null}
-                  </StatefulForm>
-                ) : (
-                  <p className="mt-3 text-sm text-muted">To disconnect Google, set a password first so you can still sign in.</p>
-                )}
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-ink-2">Sign in with one click using your Google account. Any Google account works, even one with a different email.</p>
-                <a href="/api/auth/google?link=1" className="btn btn-sm mt-4">Connect Google</a>
-              </>
+              </StatefulForm>
+            )}
+            {hasPassword && (
+              <StatefulForm action={changePassword} submit={<Submit>Update password</Submit>}>
+                <label className="field">
+                  <span className="label">{setup ? "Temporary password" : "Current password"}</span>
+                  <input name="current" type="password" required autoComplete="current-password" className="input" />
+                </label>
+                <label className="field">
+                  <span className="label">New password (8+ characters)</span>
+                  <input name="next" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+                </label>
+                <label className="field">
+                  <span className="label">Confirm new password</span>
+                  <input name="confirm" type="password" required minLength={8} maxLength={200} autoComplete="new-password" className="input" />
+                </label>
+              </StatefulForm>
             )}
           </Section>
-        )}
+
+          {!setup && <TwoStepSection user={user} />}
+
+          {/* Google sign-in skips the two-step code, so accounts with two-step on don't use it. */}
+          {!user.two_step && (google || user.google_email) && (
+            <Section title="Google sign-in">
+              {user.google_email ? (
+                <>
+                  <p className="text-sm">
+                    Connected to <span className="font-semibold">{user.google_email}</span>. Use &ldquo;Continue with Google&rdquo; on the
+                    sign-in page.
+                  </p>
+                  {hasPassword ? (
+                    <StatefulForm action={unlinkGoogle} className="mt-4 grid gap-3" submit={<Submit className="btn btn-sm">Disconnect Google</Submit>}>
+                      {null}
+                    </StatefulForm>
+                  ) : (
+                    <p className="mt-3 text-sm text-muted">To disconnect Google, set a password first so you can still sign in.</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-ink-2">Sign in with one click using your Google account. Any Google account works, even one with a different email.</p>
+                  <a href="/api/auth/google?link=1" className="btn btn-sm mt-4">Connect Google</a>
+                </>
+              )}
+            </Section>
+          )}
+        </div>
       </div>
     </AppShell>
   );

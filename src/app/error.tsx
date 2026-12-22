@@ -24,7 +24,7 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
         <h1 className="display mt-3 text-3xl min-[22.5rem]:text-4xl sm:text-5xl">Something broke.</h1>
         <p className="mt-4 text-ink-2">
           That didn&apos;t go through on our end. Try again; if it keeps happening, email{" "}
-          <a href={`mailto:${site.email}`} className="underline [overflow-wrap:anywhere] hover:text-signal">{site.email}</a> and say what
+          <a href={`mailto:${site.email}`} className="underline [overflow-wrap:anywhere] hover:text-signal-text">{site.email}</a> and say what
           you were doing.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">

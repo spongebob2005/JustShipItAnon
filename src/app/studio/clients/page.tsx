@@ -16,24 +16,26 @@ export default async function ClientsPage() {
   return (
     <>
       <PageHeader kicker="Your people" title="Clients" />
-      <div className="grid gap-8 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid items-start gap-8 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-8">
           <Section title={`Clients (${clients.length})`}>
             {clients.length === 0 ? (
               <Empty>No clients yet. Invite one: they get an email to set up their account and follow your projects.</Empty>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="scroll-x">
                 <table className="table">
                   <thead>
-                    <tr><th>Client</th><th>Email</th><th>Projects</th><th>Since</th><th /></tr>
+                    <tr><th>Client</th><th className="max-sm:hidden">Projects</th><th className="max-sm:hidden">Since</th><th><span className="sr-only">Start a project</span></th></tr>
                   </thead>
                   <tbody>
                     {clients.map((c) => (
                       <tr key={c.id}>
-                        <td className="font-semibold">{c.company ? `${c.company} (${c.name})` : c.name}</td>
-                        <td>{c.email}</td>
-                        <td>{c.projects}</td>
-                        <td>{day(c.since)}</td>
+                        <td className="[overflow-wrap:anywhere]">
+                          <p className="font-semibold">{c.company ? `${c.company} (${c.name})` : c.name}</p>
+                          <p className="text-sm text-muted">{c.email}</p>
+                        </td>
+                        <td className="max-sm:hidden">{c.projects}</td>
+                        <td className="whitespace-nowrap max-sm:hidden">{day(c.since)}</td>
                         <td className="text-right">
                           <Link href={`/studio/projects/new?client=${c.id}`} className="btn btn-sm">New project</Link>
                         </td>
@@ -52,7 +54,7 @@ export default async function ClientsPage() {
                   <li key={i.email} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
                       <p className="font-semibold">{i.name}</p>
-                      <p className="truncate text-sm text-muted">{i.email} · sent {ago(i.created_at)} · works until {day(i.expires_at)}</p>
+                      <p className="text-sm text-muted [overflow-wrap:anywhere]">{i.email} · sent {ago(i.created_at)} · works until {day(i.expires_at)}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <StatefulForm action={resendInvite} hidden={{ email: i.email }} className="flex items-center gap-2" submit={<Submit className="btn btn-sm" pendingText="Sending…">Resend</Submit>} />

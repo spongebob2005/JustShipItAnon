@@ -67,16 +67,16 @@ export async function ProjectView({ project: p, user, area, shown = {} }: { proj
     <div>
       {/* ---------- header: where the project is on its route ---------- */}
       <header>
-        <Link href={`/${area}`} className="text-sm font-semibold text-muted hover:text-signal">
+        <Link href={`/${area}`} className="text-sm font-semibold text-muted hover:text-signal-text">
           {admin ? "All projects" : "Overview"}
         </Link>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="font-mono text-sm font-semibold text-signal">
+            <p className="font-mono text-sm font-semibold text-signal-text">
               {projectCode(p.id)} · {admin ? `for ${p.client_company ?? p.client_name}` : `with ${p.developer_name}`}
             </p>
-            <h1 className="display mt-1 text-3xl sm:text-5xl">{p.name}</h1>
-            {p.summary && <p className="mt-3 max-w-2xl text-ink-2">{p.summary}</p>}
+            <h1 className="display mt-1 text-3xl [overflow-wrap:anywhere] sm:text-4xl xl:text-5xl">{p.name}</h1>
+            {p.summary && <p className="mt-3 max-w-2xl text-ink-2 [overflow-wrap:anywhere]">{p.summary}</p>}
           </div>
           <Badge tone={st.tone}>{st.label}</Badge>
         </div>
@@ -109,20 +109,20 @@ export async function ProjectView({ project: p, user, area, shown = {} }: { proj
       </header>
 
       {/* ---------- tabs ---------- */}
-      <nav aria-label="Project sections" className="relative mt-10 flex gap-1 overflow-x-auto border-b-2 border-ink">
+      <nav aria-label="Project sections" className="scroll-x relative mt-10 flex gap-1 border-b-2 border-ink">
         {tabs.map((t) => (
           <Link
             key={t.id}
             href={t.id === "overview" ? base : `${base}?tab=${t.id}`}
             scroll={false}
             aria-current={tab === t.id ? "page" : undefined}
-            className={`-mb-0.5 flex shrink-0 items-center gap-2 border-2 px-4 py-2 text-sm font-semibold ${
-              tab === t.id ? "border-ink border-b-paper bg-paper" : "border-transparent text-ink-2 hover:text-signal"
+            className={`-mb-0.5 flex shrink-0 items-center gap-2 border-2 px-3 py-2 text-sm font-semibold sm:px-4 ${
+              tab === t.id ? "border-ink border-b-paper" : "border-transparent text-ink-2 hover:text-signal-text"
             }`}
           >
             {t.label}
             {t.count !== undefined && (
-              <span className={`px-1.5 font-mono text-xs ${t.alert ? "bg-signal text-white" : "bg-paper-2 text-ink-2"}`}>{t.count}</span>
+              <span className={`px-1.5 font-mono text-xs ${t.alert ? "bg-signal text-signal-ink" : "bg-paper-2 text-ink-2"}`}>{t.count}</span>
             )}
           </Link>
         ))}
@@ -200,20 +200,20 @@ async function OverviewTab({
                         <button
                           title={m.done ? "Mark not done" : "Mark done"}
                           aria-label={`${m.done ? "Mark not done" : "Mark done"}: ${m.title}`}
-                          className={`relative grid size-6 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : isCurrent ? "bg-signal text-white" : "bg-card"} hover:outline-2 hover:outline-signal`}
+                          className={`relative grid size-6 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : isCurrent ? "bg-signal text-signal-ink" : "bg-card"} hover:outline-2 hover:outline-signal`}
                         >
                           {m.done ? "✓" : ""}
                         </button>
                       </form>
                     ) : (
-                      <span className={`relative grid size-6 shrink-0 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : isCurrent ? "bg-signal text-white" : "bg-card"}`} aria-hidden>
+                      <span className={`relative grid size-6 shrink-0 place-items-center border-2 border-ink text-xs font-bold ${m.done ? "bg-ink text-paper" : isCurrent ? "bg-signal text-signal-ink" : "bg-card"}`} aria-hidden>
                         {m.done ? "✓" : ""}
                       </span>
                     )}
                     <div className="min-w-0 flex-1">
                       <p className={`text-sm font-semibold ${m.done ? "text-muted" : ""}`}>
                         {m.title}
-                        {isCurrent && <span className="ml-2 text-xs font-bold text-signal">In progress</span>}
+                        {isCurrent && <span className="ml-2 text-xs font-bold text-signal-text">In progress</span>}
                       </p>
                       <p className="text-xs text-muted">{m.done ? "Done" : m.due_date ? `Due ${day(m.due_date)}` : "No date yet"}</p>
                     </div>
@@ -240,7 +240,7 @@ async function OverviewTab({
 
         <Section
           title="Latest messages"
-          aside={<Link href={`${base}?tab=messages`} scroll={false} className="text-sm font-semibold underline underline-offset-2 hover:text-signal">All messages</Link>}
+          aside={<Link href={`${base}?tab=messages`} scroll={false} className="text-sm font-semibold underline underline-offset-2 hover:text-signal-text">All messages</Link>}
         >
           {latest.length === 0 ? (
             <Empty>No messages yet. <Link href={`${base}?tab=messages`} scroll={false} className="underline">Start the conversation</Link>.</Empty>
@@ -249,7 +249,7 @@ async function OverviewTab({
               {latest.map((m) => (
                 <li key={m.id} className="text-sm">
                   <p><span className="font-semibold">{m.author_name}</span> <span className="text-muted">{ago(m.created_at)}</span></p>
-                  <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-ink-2">{m.body}</p>
+                  <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-ink-2 [overflow-wrap:anywhere]">{m.body}</p>
                 </li>
               ))}
             </ul>
@@ -343,7 +343,7 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
                   </div>
                   <Badge tone={ds.tone}>{ds.label}</Badge>
                 </div>
-                {d.notes && <p className="mt-3 whitespace-pre-line text-sm text-ink-2">{d.notes}</p>}
+                {d.notes && <p className="mt-3 whitespace-pre-line text-sm text-ink-2 [overflow-wrap:anywhere]">{d.notes}</p>}
                 {d.url && (
                   <a href={d.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm mt-4 max-w-full">
                     <span className="truncate">Open {d.title}</span> ↗
@@ -352,7 +352,7 @@ async function DeliverablesTab({ project: p, admin, limit, more }: { project: Pr
                 {d.review_note && (
                   <div className={`mt-4 border-l-4 pl-3 text-sm ${d.status === "approved" ? "border-good" : "border-bad"}`}>
                     <p className="text-xs text-muted">{admin ? "Client's note" : "Your note"}{d.reviewed_at ? `, ${ago(d.reviewed_at)}` : ""}</p>
-                    <p className="mt-0.5">{d.review_note}</p>
+                    <p className="mt-0.5 [overflow-wrap:anywhere]">{d.review_note}</p>
                   </div>
                 )}
                 {d.status === "in_review" && <ReviewForm id={d.id} asAdmin={admin} />}
@@ -414,11 +414,11 @@ async function MessagesTab({
             return (
               <li key={m.id} className={`flex ${mine ? "justify-end" : ""}`}>
                 <div className={`max-w-[85%] border-2 border-ink px-4 py-3 ${mine ? "bg-ink text-paper" : "bg-card"}`}>
-                  <p className={`mb-1 text-xs ${mine ? "text-paper/60" : "text-muted"}`}>
+                  <p className={`mb-1 text-xs ${mine ? "text-paper/75" : "text-muted"}`}>
                     <span className="font-semibold">{mine ? "You" : m.author_name}</span>
                     {!mine && m.author_is_developer ? " (developer)" : ""}, {ago(m.created_at)}
                   </p>
-                  <p className="whitespace-pre-line text-sm">{m.body}</p>
+                  <p className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{m.body}</p>
                 </div>
               </li>
             );
@@ -440,7 +440,7 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
       {invoices.length > 0 && (
         <p className="mb-5 text-sm text-ink-2">
           <span className="font-mono font-bold text-ink">{money(paid)}</span> paid
-          {open > 0 && <>, <span className="font-mono font-bold text-signal">{money(open)}</span> to pay</>}.
+          {open > 0 && <>, <span className="font-mono font-bold text-signal-text">{money(open)}</span> to pay</>}.
         </p>
       )}
       {invoices.length === 0 ? (
@@ -451,7 +451,7 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
             <li key={inv.id} className="p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <Link href={`/invoices/${inv.id}`} className="font-semibold hover:text-signal">{inv.title}</Link>
+                  <Link href={`/invoices/${inv.id}`} className="font-semibold hover:text-signal-text">{inv.title}</Link>
                   <p className="text-xs text-muted">
                     {invoiceCode(inv.id, inv.created_at)}, {inv.status === "paid" ? `paid ${day(inv.paid_at)}` : inv.due_date ? `due ${day(inv.due_date)}` : "no due date"}
                   </p>

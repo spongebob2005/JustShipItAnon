@@ -8,7 +8,7 @@ import { FREE_ACTIVE_PROJECTS, PRO_PRICE } from "@/lib/plans";
 export const metadata: Metadata = { title: "Terms" };
 
 const CONTACT = site.email;
-const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal">{CONTACT}</a>;
+const mail = <a href={`mailto:${CONTACT}`} className="font-semibold underline hover:text-signal-text">{CONTACT}</a>;
 
 /** The "Price" section once paid plans are on; until then the one in `sections` holds. */
 const priceWithPlans = (
@@ -90,7 +90,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <p>
         What you put in (messages, files, links, invoices) stays yours. You let us store it and show it to the people on that
-        project, only so the site can work. See the <Link href="/privacy" className="font-semibold underline hover:text-signal">privacy notice</Link>{" "}
+        project, only so the site can work. See the <Link href="/privacy" className="font-semibold underline hover:text-signal-text">privacy notice</Link>{" "}
         for the details.
       </p>
     ),
