@@ -81,6 +81,24 @@ desktop.ini
 # ---- local AI-agent settings (the shared AGENTS.md is committed)
 .claude/settings.local.json
 CLAUDE.local.md
+.mcp.json
+.cursor/
+.windsurf/
+.aider*
+
+# ---- scratch files, archives and screen recordings
+/tmp/
+*.tmp
+*.bak
+*.orig
+*.zip
+*.tar.gz
+*.tgz
+*.bundle
+*.mp4
+*.mov
+*.mkv
+*.webm
 
 # ---- separate project with its own git repo (the launch video); never commit it into the app
 /justshipitanon-launch-video/
