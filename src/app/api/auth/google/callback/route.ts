@@ -98,8 +98,9 @@ async function signUpWithGoogle(identity: { sub: string; email: string; name: st
   const wait = await consume([ip ? [`signup:ip:${ip}`, GOOGLE_SIGNUPS_PER_IP] : ["signup:all", GOOGLE_SIGNUPS_IF_NO_IP]]);
   if (wait) redirect("/signup?error=google_busy");
 
-  const fromGoogle = plainName(identity.name ?? "").slice(0, 120);
-  const name = fromGoogle && !mentionsPlatform(fromGoogle) ? fromGoogle : identity.email.split("@")[0].slice(0, 120);
+  // Google's name, else the start of the address, else a plain word: none may pass for the site.
+  const name =
+    [identity.name ?? "", identity.email.split("@")[0]].map((n) => plainName(n).slice(0, 120)).find((n) => n && !mentionsPlatform(n)) ?? "Developer";
   const now = Date.now();
   // The sign-up page's terms box was ticked before leaving for Google (checked when the flow started).
   const { changes, id } = await run(

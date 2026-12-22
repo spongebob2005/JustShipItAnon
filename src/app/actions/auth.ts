@@ -230,7 +230,7 @@ export async function changePassword(_: FormState, formData: FormData): Promise<
 const Profile = z.object({
   name: z.string().trim().min(1, "Name can't be empty.").max(120, "Name is too long (120 characters at most).")
     .transform(plainName)
-    .refine((v) => !mentionsPlatform(v), PLATFORM_NAME_ERROR),
+    .refine((v) => v.length > 0 && !mentionsPlatform(v), PLATFORM_NAME_ERROR),
   company: z.string().trim().max(160, "Company is too long (160 characters at most).").optional(),
 });
 

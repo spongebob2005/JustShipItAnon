@@ -7,6 +7,7 @@ import { createSession, getUser, requireUser, trustThisDevice } from "@/lib/auth
 import { appUrl } from "@/lib/config";
 import { get, run, tx } from "@/lib/db";
 import { renderEmail, sendEmail } from "@/lib/email";
+import { mentionsPlatform, PLATFORM_NAME_ERROR, plainName } from "@/lib/names";
 import { hashPassword, MAX_PASSWORD_LENGTH } from "@/lib/password";
 import { dropPendingSignups } from "@/lib/pending-signup";
 import { consume, type Limit, waitMessage } from "@/lib/rate-limit";
@@ -110,7 +111,13 @@ export async function cancelInvite(formData: FormData) {
 }
 
 const NewAccount = z.object({
-  name: z.string().trim().min(1, "Enter your name.").max(120, "Name is too long (120 characters at most)."),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Enter your name.")
+    .max(120, "Name is too long (120 characters at most).")
+    .transform(plainName)
+    .refine((v) => v.length > 0 && !mentionsPlatform(v), PLATFORM_NAME_ERROR),
   password: z
     .string()
     .min(8, "Choose a password of at least 8 characters.")
