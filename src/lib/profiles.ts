@@ -1,6 +1,7 @@
 import { cache } from "react";
-import { get, run, tx } from "./db";
+import { all, get, run, tx } from "./db";
 import { mentionsPlatform } from "./names";
+import { likeAny, type Page, type PageQuery, toPage } from "./paging";
 import { consume, type Limit } from "./rate-limit";
 
 /** A developer's public page, /d/<handle>. `name` is the business name, or else the account's name. */
@@ -67,6 +68,18 @@ export const publicProfile = cache(async (handle: string): Promise<{ profile: Pr
   if (!row) return null;
   return row.handle === handle ? { profile: toProfile(row) } : { movedTo: row.handle };
 });
+
+/** The developer list: public profiles matching `q`, those taking projects first, then the newest. */
+export async function listProfiles(query: PageQuery): Promise<Page<Profile>> {
+  const like = likeAny(query.q);
+  const from = `FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE p.public = 1 AND u.is_developer = 1
+    AND (COALESCE(u.business_name, u.name) LIKE ? ESCAPE '\\' OR p.headline LIKE ? ESCAPE '\\' OR p.skills LIKE ? ESCAPE '\\')`;
+  const [rows, count] = await Promise.all([
+    all<Row>(`SELECT ${PROFILE_COLUMNS} ${from} ORDER BY p.taking DESC, p.public_since DESC, p.user_id DESC LIMIT ? OFFSET ?`, like, like, like, query.limit, query.offset),
+    get<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, like, like, like),
+  ]);
+  return toPage(rows.map(toProfile), count?.n ?? 0, query);
+}
 
 /** Each change leaves the old handle reserved, so this also stops one account collecting names. */
 const HANDLE_CHANGES: Limit = { limit: 3, windowMs: 30 * 86_400_000 };

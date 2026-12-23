@@ -569,6 +569,44 @@ async function main() {
   await brief(unsent.jar, { handle: finn.handle });
   check(/href="\/request"/.test((await page("/portal", unsent.jar)).text), "a brief not sent yet is one click away on the portal");
 
+  /* ================================================================ */
+  section("The developer list");
+  check((await page("/developers")).status === 404, "it doesn't exist while switched off");
+  for (const p of ["/", "/signup", "/login", `/d/${finn.handle}`]) {
+    const { text, status } = await page(p);
+    check(status === 200 && !/\/developers|\/signup\/client/.test(text), `and ${p} doesn't mention it`);
+  }
+  await stopServer();
+  await start({ ...ENV, DIRECTORY_ENABLED: "1" });
+  exec("UPDATE developer_profiles SET public = 0");
+  const base = Date.now();
+  const listed = async (name: string, over: Record<string, string>, since: number) => {
+    const d = user(name, true);
+    const saved = await save(d, over);
+    if (!saved.message) check(false, `${name} is listed`, saved.error);
+    exec("UPDATE developer_profiles SET public_since = ? WHERE user_id = ?", base + since, d.id);
+    return d;
+  };
+  await listed("Older Olive", { handle: "l-olive", headline: "Shops and carts", skills: "Rust" }, 1);
+  await listed("Booked Bruno", { handle: "l-bruno", taking: "" }, 3);
+  await listed("Newer Nadia", { handle: "l-nadia", headline: "Does 100%_everything" }, 2);
+  const hal = await listed("Hidden Hal", { handle: "l-hal", public: "" }, 4);
+  const former = await listed("Former Fay", { handle: "l-fay" }, 5);
+  exec("UPDATE users SET is_developer = 0 WHERE id = ?", former.id);
+  const order = (seen: string) => ["Newer Nadia", "Older Olive", "Booked Bruno", "Hidden Hal", "Former Fay"].filter((x) => seen.includes(x)).sort((a, b) => seen.indexOf(a) - seen.indexOf(b)).join();
+  const list = await page("/developers");
+  check(order(list.seen) === "Newer Nadia,Older Olive,Booked Bruno", "switched on, it shows public profiles: taking projects first, then newest", order(list.seen) || list.status);
+  check(!/@requests\.test/.test(list.text) && !list.text.includes(hal.email), "without email addresses");
+  check(/href="\/developers"/.test((await page("/")).text) && /href="\/signup\/client"/.test((await page("/signup")).text), "the site's menu links to it, and sign-up to the client page");
+  for (const [q, want] of [["olive", "Older Olive"], ["carts", "Older Olive"], ["rust", "Older Olive"], ["100%_e", "Newer Nadia"], ["%", "Newer Nadia"], ["_", "Newer Nadia"], ["hidden", ""], ["' OR 1=1 --", ""]]) {
+    const found = order((await page(`/developers?q=${encodeURIComponent(q)}`)).seen);
+    check(found === want, `searching for ${q} finds ${want || "nobody"}`, found);
+  }
+  for (let i = 0; i < 19; i++) await listed(`Filler ${i}`, { handle: `l-fill-${i}` }, 100 + i);
+  const [one1, two, far] = await Promise.all(["", "?page=2", "?page=99"].map((x) => page(`/developers${x}`)));
+  check((one1.text.match(/href="\/d\/l-/g) ?? []).length === 20 && order(two.seen) === "Older Olive,Booked Bruno" && /of 22/.test(two.seen), "it shows 20 a page, and page 2 has the rest", order(two.seen));
+  check(far.status === 200 && far.seen.includes("There's no page 99"), "a page past the end says so");
+
   await stopServer();
   db.close();
 }

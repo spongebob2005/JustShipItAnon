@@ -35,6 +35,9 @@ export const plansEnabled = () =>
   Boolean(process.env.DODO_PAYMENTS_API_KEY && process.env.DODO_PAYMENTS_WEBHOOK_KEY && proProducts().length) &&
   (process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" || process.env.NODE_ENV !== "production" || process.env.PLANS_ALLOW_TEST_MODE === "1");
 
+/** The public list of developers at /developers. While off, that address is a 404 and nothing links to it. */
+export const directoryEnabled = () => process.env.DIRECTORY_ENABLED === "1";
+
 /**
  * A Gmail account the app sends from, with a Google app password (needs 2-Step Verification on that
  * account). For running without a domain of your own; Resend needs a verified domain. Google shows
