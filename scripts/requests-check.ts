@@ -560,6 +560,12 @@ async function main() {
   const ran = await Promise.all([lib.expireRequests(), lib.expireRequests()]);
   check(overdue > 0 && ran[0] + ran[1] === overdue && row(slow2.request).status === "expired" && mails(slow2.email) === 1, "two daily runs at once mark and email it once", `${ran} of ${overdue}, ${mails(slow2.email)}`);
   check(row(other.request).status === "waiting", "and leave the rest alone");
+  await brief(new Jar(), { handle: finn.handle });
+  const unsentNow = () => n("SELECT COUNT(*) n FROM request_drafts");
+  const live = unsentNow();
+  exec("INSERT INTO request_drafts (token_hash, developer_id, name, details, expires_at) VALUES ('old', ?, 'Old', 'Old brief', ?)", finn.id, Date.now() - 1);
+  await lib.expireRequests();
+  check(live > 0 && unsentNow() === live, "the daily run deletes unsent briefs past their 24 hours, and only those", unsentNow());
 
   const devAsClient = user("Both Sides", true);
   check(!(await page("/studio", devAsClient.jar)).text.includes('aria-label="Switch side"'), "a developer who is nobody's client has no portal switch");
@@ -568,6 +574,18 @@ async function main() {
   const unsent = user("Unsent Client", false);
   await brief(unsent.jar, { handle: finn.handle });
   check(/href="\/request"/.test((await page("/portal", unsent.jar)).text), "a brief not sent yet is one click away on the portal");
+
+  /* ================================================================ */
+  section("The site's words");
+  const words: Record<string, string> = {};
+  for (const p of ["/", "/terms", "/privacy", "/signup", "/signup/client", "/login", `/d/${finn.handle}`]) {
+    words[p] = (await page(p)).seen;
+    const found = words[p].match(/marketplace|\bhir(e|ing)\b|no open sign-up/i)?.[0];
+    check(words[p].length > 200 && !found, `${p} doesn't call the site something it isn't`, found);
+  }
+  check(/your (own )?page/i.test(words["/"]) && /developer's page or/.test(words["/"]), "the home page says developers get a page and how clients join");
+  check(words["/terms"].includes("don't check or recommend") && words["/terms"].includes("take a page down"), "the terms cover developer pages");
+  check(words["/privacy"].includes("24 hours") && /anyone with the link/.test(words["/privacy"]) && /name, email/.test(words["/privacy"]), "the privacy notice covers pages, requests and unsent briefs");
 
   /* ================================================================ */
   section("The developer list");

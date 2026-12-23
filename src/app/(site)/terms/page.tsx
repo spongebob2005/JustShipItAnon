@@ -54,6 +54,10 @@ const sections: { title: string; body: React.ReactNode }[] = [
       <ul className="list-disc space-y-2 pl-5">
         <li>Invite only people you work with, and only with their agreement.</li>
         <li>
+          If you make your page public, keep it true and yours: your own work, skills and prices. No false claims, nobody
+          else&apos;s work or name, no contact details of other people, and nothing under Fair use below. We may take a page down.
+        </li>
+        <li>
           What you promise, deliver and charge is between you and your client: scope, deadlines, quality, invoices, taxes and
           refunds are yours to handle.
         </li>
@@ -64,10 +68,16 @@ const sections: { title: string; body: React.ReactNode }[] = [
   {
     title: "If you're a client",
     body: (
-      <p>
-        You join through a developer&apos;s invite. Your agreement about the work is with that developer, not with us. If
-        something goes wrong with a project, raise it with them first.
-      </p>
+      <>
+        <p>
+          You join from a developer&apos;s page or an invite. Developers write their own pages, and we don&apos;t check or
+          recommend them: look at their work and agree on the scope, price and dates before you start.
+        </p>
+        <p className="mt-3">
+          A project request isn&apos;t a contract. If the developer accepts, your agreement about the work is with them, not with
+          us. If something goes wrong with a project, raise it with them first.
+        </p>
+      </>
     ),
   },
   {

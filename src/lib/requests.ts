@@ -201,6 +201,8 @@ export async function expireRequests(now = Date.now(), clientId?: number): Promi
       RETURNING id`,
     now, now, clientId ?? null, MAX_EXPIRED_PER_RUN,
   );
+  // The daily run also clears out briefs that were never sent.
+  if (clientId === undefined) await run("DELETE FROM request_drafts WHERE expires_at <= ?", now);
   for (const r of rows) await notifyRequestAnswered(r.id, clientId === undefined);
   return rows.length;
 }

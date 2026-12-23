@@ -31,7 +31,7 @@
 | | |
 |---|---|
 | **Live** | <https://justshipitanon.sameeranshinde.me>, on Vercel (functions in Mumbai, `bom1`) with a Turso database |
-| **Who it's for** | Any freelance developer signs up, invites their clients by email, and runs their projects here |
+| **Who it's for** | Any freelance developer signs up, brings in clients by email invite or from their own shareable page, and runs their projects here |
 | **Plans** | Free (2 active projects) and Pro (monthly: unlimited projects, invoice reminders, templates, own invoice colour, CSV). Off until Dodo Payments is live; clients are always free |
 | **Sign-in** | Email and password or Google, with optional two-step sign-in through an authenticator app |
 | **Email** | Sent through Brevo's free plan, with a weekly check that keeps the key alive and warns before it expires |
@@ -50,6 +50,10 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 |---|---|---|
 | **Home page** | `/` | For freelance developers: what the portal does, how getting paid works, and a sign-up button |
 | **Sign-up** | `/signup` | Email and password (confirmed by an emailed link before the account exists), or "Continue with Google" |
+| **Client sign-up** | `/signup/client` | The same for clients. They can also sign up while sending a project request |
+| **Developer pages** | `/d/<handle>` | A developer's public page (off until they switch it on): headline, skills, past work, starting price, and a **Request a project** button |
+| **Requests** | `/studio/requests` | Accepting a request makes its sender a client and its brief a project. Unanswered ones close after 14 days |
+| **Developer list** | `/developers` | A searchable list of public pages. A 404 unless `DIRECTORY_ENABLED=1` |
 | **Studio** | `/studio` | A developer's own projects, clients, invites and invoices. Developers never see each other's work |
 | **Client portal** | `/portal` | Each project drawn as a delivery route of milestones, plus what needs the client now: deliverables to review and invoices to pay |
 | **Invites** | `/invite/…` | A client joins from their developer's emailed invite: a new account, or an existing one signed in with the invited email |
@@ -57,7 +61,7 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 | **Account** | `/account` | Profile, password, two-step sign-in, Google, invoice details, and the switch to turn a client account into a developer one |
 | **Light and dark themes** | every page | Follows the device, or pick one with the theme switch. Every page fits phones from 320 px wide |
 
-One account can be both: a developer who is also someone else's client gets a switch between **Studio** and **Portal**.
+One account can be both: a developer who is also someone else's client, or has sent a request, gets a switch between **Studio** and **Portal**.
 
 ## Quick start
 
@@ -86,7 +90,7 @@ Delete the `data/` folder to start over from scratch.
                                             changes
 ```
 
-1. **Invite a client** from Studio. The link works once and for 7 days, and only for the invited email.
+1. **Invite a client** from Studio (the link works once and for 7 days, and only for the invited email), or **accept a request** sent from your page, which does steps 1 and 2 at once.
 2. **Open a project** with milestones, dates and a budget. The milestones become the route the client sees.
 3. **Ship a deliverable** (title, link, notes). Shipping the same title again creates a new version.
 4. The client **approves**, or **requests changes** with a note that also goes into the message thread.
@@ -110,7 +114,8 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `BREVO_KEY_EXPIRES` | optional | The key's expiry date (`YYYY-MM-DD`). From a month before, `OPERATOR_EMAIL` gets a weekly reminder |
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | email | A Gmail account to send from, with an app password (needs 2-Step Verification). Used instead of Brevo when both are set |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email | Sends through Resend instead (needs a verified domain). Used instead of the others when set |
-| `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key; never anything about a developer's clients |
+| `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key or a day close to Brevo's email limit; never anything about a developer's clients |
+| `DIRECTORY_ENABLED` | optional | `1` shows the public developer list at `/developers` |
 | `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRO_PRODUCT_ID` | paid plans | Sell the Pro plan through Dodo Payments. Plans stay off until all three are set and, in production, `DODO_PAYMENTS_ENVIRONMENT=live_mode`. The Dodo product's price must match `PRO_PRICE` in `src/lib/plans.ts` |
 | `PLANS_ALLOW_TEST_MODE` | staging only | `1` runs plans against Dodo's test mode. Never on the real site: test cards would buy Pro |
 | `DODO_PAYMENTS_PRODUCT_ID` | older invoices only | Lets the webhook finish card payments started before those were removed; leave it unset on a new install |
@@ -126,7 +131,7 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 How it behaves:
 
 - **On the sign-in page, Google never creates accounts.** It signs in to the account linked to that Google account, or to the one with the same Google-verified email.
-- **On the sign-up page, it creates a developer account** for a Google-verified email that has none, once the terms box is ticked. If the email already belongs to a client, they're signed in and offered the developer side instead.
+- **On the sign-up pages, it creates an account** (a developer's on `/signup`, a client's on `/signup/client` and when sending a request) for a Google-verified email that has none, once the terms box is ticked. If the email already belongs to a client signing up as a developer, they're signed in and offered the developer side instead.
 - **A different Google email works too.** Signed-in users can connect any Google account from **Account > Google sign-in**; the account's email is told when that happens. Changing or resetting the password disconnects a Google account under another email.
 - **Accounts with two-step sign-in on don't use Google**, since it would skip the code.
 
@@ -141,6 +146,8 @@ Three ways to send. Without one, nothing leaves the server: `npm run dev` prints
 | Event | Client gets | Developer gets |
 |---|---|---|
 | Invite sent | The invite link | |
+| Project request sent | | The brief; replies go to the client |
+| Request accepted, declined or unanswered for 14 days | The answer | |
 | Deliverable shipped | "Ready for review" | |
 | Client approves or requests changes | | Their decision and note |
 | New message | Yes, if the developer wrote it | Yes, if the client wrote it |
@@ -208,10 +215,11 @@ A database from the earlier single-studio version upgrades itself on the first s
 | `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and sign-in redirects. Defaults to `http://localhost:3000`; pass a URL to check a deployment, or `--offline`. Exits non-zero on any failure |
 | `npm run security:attack` | Builds the app, starts it on a throwaway database with a stand-in for Google, and tries to break in: one developer reaching another's projects, clients and invoices by any id, client-only and developer-only actions from the wrong side, invite and sign-up abuse, names that pass for the site, forged requests, script injection, password-guess bursts, two-step codes. Never touches your data, a deployed site or Google. Exits non-zero on any failure |
 | `npm run plans:check` | Builds the app and runs Free and Pro end to end on a throwaway database with a stand-in for Dodo: the project limit under parallel requests, upgrading, forged and late webhooks, Pro features, reminders, and Pro ending. Then checks nothing about plans shows while they're off |
+| `npm run requests:check` | Builds the app and runs developer pages, project requests and client sign-up end to end on a throwaway database: who can see and answer what, parallel accepts and sends, the Free limit, expiry, the developer list on and off, and the daily email warning |
 | `npm run stress` | Builds the app, seeds 5 developers with 30 clients on a throwaway database, and measures pages and actions under rising load, floods the sign-in, message and sign-up forms, sends oversized requests and watches memory |
 | `npm run upgrade:check` | Upgrades a made-up database from the studio version and checks every row survives, once |
 
-Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `security:attack`, `plans:check` and `upgrade:check`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
+Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `security:attack`, `plans:check`, `requests:check` and `upgrade:check`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
 
 ## Project structure
 
@@ -221,12 +229,13 @@ src/
 ├── proxy.ts                     per-request CSP nonce
 ├── instrumentation.ts           startup checks (APP_URL, Turso on Vercel, proxy setup, email setup)
 ├── app/
-│   ├── (site)/                  home page, terms and privacy
+│   ├── (site)/                  home page, developer pages (d/), developer list, terms and privacy
+│   ├── request/                 checking and sending a project request
 │   ├── signup/  login/          sign-up (email or Google) and the one sign-in page
 │   ├── verify/  forgot/  reset/ email confirmation and password reset
 │   ├── invite/[token]/          accepting a developer's invite
 │   ├── contact/                 confirming a new contact email for invoices
-│   ├── studio/                  a developer's projects, clients and invoices
+│   ├── studio/                  a developer's projects, requests, clients, invoices and profile
 │   ├── portal/                  client portal
 │   ├── account/                 profile, password, two-step, Google, invoice details, developer side
 │   ├── invoices/[id]/           printable invoice with the developer's payment link
@@ -234,7 +243,7 @@ src/
 │   └── api/
 │       ├── auth/google/         Google sign-in start and callback
 │       ├── payments/webhook/    webhook for older online payments
-│       └── schedules/           weekly Brevo key keep-alive (a private Vercel schedule)
+│       └── schedules/           daily job and weekly Brevo key keep-alive (private Vercel schedules)
 ├── components/                  UI, including the project page and the milestone route
 └── lib/
     ├── db.ts                    Turso or local SQLite, schema, migrations, studio-version upgrade
@@ -247,9 +256,10 @@ src/
     ├── names.ts                 keeps names from passing for the site
     ├── queries.ts               reads, paging and per-developer, per-client access checks
     ├── invites.ts  tokens.ts    invite links and single-use tokens
+    ├── profiles.ts requests.ts developer pages and project requests
     ├── notify.ts                who gets emailed for each event
     └── email.ts                 email template, Brevo / Gmail / Resend senders
-scripts/                         security-check, security-attack, stress-test, upgrade-check
+scripts/                         security-check, security-attack, plans-check, requests-check, stress-test, upgrade-check
 .github/workflows/checks.yml     the checks run on every push (required before production goes live)
 public/brand/                    logo and mark (SVG)
 ```
@@ -271,6 +281,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 
 - Every server action re-checks who's signed in and whether they own the data. Another developer's project, milestone, deliverable or invoice returns 404, whatever id is tried.
 - Invites work once, for 7 days, and only for the invited email. A developer can't set or reset a client's password.
+- A project request is seen only by its sender and its developer, and is accepted once, however many clicks race. A hidden developer page looks the same as one that doesn't exist, and an old handle is never given to someone else.
 - A developer's invoice details change only with their current password, and their sign-in email is told. A new contact email is used only after its inbox confirms it.
 - Names can't pass for the site: "JustShipIt Anon", lookalike letters from other scripts, digits and symbols for letters, and accents are all refused, so an email or invoice can't pretend to come from JustShipItAnon.
 
@@ -285,7 +296,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 
 - 8 failed sign-ins per account (or 30 per IP) lock out for 15 minutes, and so do 8 wrong "current password" guesses.
 - Browsers you've signed in from before keep their own failed-sign-in count, so someone guessing your password elsewhere can't lock you out.
-- Sign-ups: 5 per IP and 3 per email address an hour. Invites: 30 a day per developer and 3 a day per address. Password resets and confirmation links are capped too, so no form can be used to flood an inbox. Project messages are capped, and so are the emails they trigger.
+- Sign-ups: 5 per IP and 3 per email address an hour. Invites: 30 a day per developer and 3 a day per address. Password resets and confirmation links are capped too, so no form can be used to flood an inbox. Project requests: 5 a day per client and 3 a month to the same developer; unsent briefs are capped per IP. Project messages are capped, and so are the emails they trigger.
 - Per-IP limits need `TRUSTED_PROXY_HOPS`; the rest always apply. Counters are kept in the database (keys hashed), so they hold across every server instance on serverless hosts.
 
 **Data**

@@ -315,7 +315,7 @@ export async function notifyEmailVolume() {
         subject: "The site is close to its daily email limit",
         heading: "Close to the daily email limit",
         paragraphs: [
-          `More than ${EMAIL_WARN_AT} emails went out in the last 24 hours. Brevo's free plan stops at ${EMAIL_DAILY_LIMIT} a day.`,
+          `At least ${EMAIL_WARN_AT} emails went out in the last 24 hours. Brevo's free plan stops at ${EMAIL_DAILY_LIMIT} a day.`,
           "Beyond that, nothing arrives until the next day, sign-up and password links included. Signing up with Google still works. If this keeps happening, it's time for a bigger Brevo plan.",
         ],
       }),
