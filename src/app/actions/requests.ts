@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getUser, requireUser } from "@/lib/auth";
+import { earliestToday, realDate } from "@/lib/dates";
 import { publicProfile } from "@/lib/profiles";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
 import { accept, currentDraft, decline, discardDrafts, DRAFT_COOKIE, saveDraft, sendRequest, withdraw } from "@/lib/requests";
@@ -15,7 +16,6 @@ const HOUR = 60 * 60_000;
 const BRIEFS_PER_IP: Limit = { limit: 10, windowMs: HOUR };
 const BRIEFS_IF_NO_IP: Limit = { limit: 100, windowMs: HOUR };
 
-const realDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
 const BriefInput = z.object({
   name: z.string().trim().min(2, "Give your project a name.").max(160, "The project name is too long (160 characters at most)."),
   details: z.string().trim().min(20, "Say a little more about what you need (20 characters or more).").max(4000, "The description is too long (4,000 characters at most)."),
@@ -24,7 +24,7 @@ const BriefInput = z.object({
     .transform((v) => v.replace(/[\s,$€£₹]/g, ""))
     .refine((v) => /^\d{0,9}$/.test(v), "Write the budget as a whole number, like 2000.")
     .transform((v) => Number(v) * 100),
-  due_date: z.string().trim().refine((v) => v === "" || realDate(v), "Pick a real date."),
+  due_date: z.string().trim().refine((v) => v === "" || (realDate(v) && v >= earliestToday()), "Pick a date that hasn't passed, or leave it empty."),
 });
 
 /** The form on /d/<handle>/request. Works signed out: the brief waits in this browser while they join or sign in. */

@@ -264,7 +264,9 @@ async function main() {
   const mails = (to: string, like = "%") => n("SELECT COUNT(*) n FROM emails WHERE to_email = ? AND subject LIKE ?", to, like);
   const lastMail = (to: string) => String(one("SELECT body_text t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", to)?.t ?? "");
   const waiting = (who: { id: number }) => n("SELECT COUNT(*) n FROM project_requests WHERE client_id = ? AND status = 'waiting'", who.id);
-  const BRIEF = { handle: "asha", name: "Booking site", details: "A small site where my salon's customers can book a slot.", budget: "$2,000", due_date: "2027-03-01" };
+  const dayFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+  const NEEDED_BY = dayFromNow(90);
+  const BRIEF = { handle: "asha", name: "Booking site", details: "A small site where my salon's customers can book a slot.", budget: "$2,000", due_date: NEEDED_BY };
   const brief = (jar: Jar, over: Record<string, string> = {}, ip?: string) => act("saveBrief", { ...BRIEF, ...over }, jar, { ip });
   const send = (jar: Jar) => act("sendDraft", {}, jar);
   /** A brief and Send in one go, for a client who is signed in. */
@@ -283,11 +285,20 @@ async function main() {
   check(form.status === 200 && form.seen.includes("Rao Studio will see your name, email and this brief."), "the form says who sees what", form.status);
   for (const [what, over] of Object.entries({
     "a name of 1 character": { name: "x" }, "a name of 161": { name: "x".repeat(161) }, "a brief of 19 characters": { details: "x".repeat(19) },
-    "a brief of 4001": { details: "x".repeat(4001) }, "a date that isn't one": { due_date: "2027-13-45" }, "a budget in words": { budget: "loads" }, "an unknown developer": { handle: "nobody-here" },
+    "a brief of 4001": { details: "x".repeat(4001) }, "a date that isn't one": { due_date: "2027-13-45" },
+    "a half-typed year": { due_date: "0229-02-13" }, "a date last week": { due_date: dayFromNow(-7) }, "a year too far off": { due_date: "9999-01-01" }, "a budget in words": { budget: "loads" }, "an unknown developer": { handle: "nobody-here" },
   } as Record<string, Record<string, string>>)) {
     r = await brief(new Jar(), over);
     check(Boolean(r.error) && !r.error.startsWith("no action") && !r.redirect, `${what} is refused`, r.error);
   }
+  r = await brief(new Jar(), { due_date: "0229-02-13" });
+  check(r.error === "Pick a date that hasn't passed, or leave it empty.", "and a date in the past says why", r.error);
+  // Yesterday in UTC is still today for someone west of it.
+  for (const [what, due_date] of [["today", dayFromNow(0)], ["today, in a timezone behind UTC", dayFromNow(-1)], ["no date", ""]]) {
+    r = await brief(new Jar(), { due_date });
+    check(r.redirect === "/request", `${what} is fine as the date`, r.error);
+  }
+  db.prepare("DELETE FROM request_drafts").run();
   await save(asha, { handle: "asha", taking: "" });
   check(Boolean((r = await brief(new Jar())).error) && !r.redirect, "so is a developer who isn't taking projects", r.redirect);
   check((await page("/d/asha/request")).location === "/d/asha", "whose form goes back to the profile");
@@ -301,7 +312,7 @@ async function main() {
   const burst = await Promise.all(Array.from({ length: 6 }, () => send(cleo.jar)));
   check(waiting(cleo) === 1 && burst.some((x) => x.redirect === "/portal?request=sent"), "6 Sends at once make one request", `${waiting(cleo)} ${burst.map((x) => x.redirect || x.error)}`);
   const sent = one("SELECT * FROM project_requests WHERE client_id = ?", cleo.id);
-  check(sent?.name === "Booking site" && sent?.budget_cents === 200000 && sent?.due_date === "2027-03-01" && sent?.developer_id === asha.id, "with the brief's details", JSON.stringify(sent));
+  check(sent?.name === "Booking site" && sent?.budget_cents === 200000 && sent?.due_date === NEEDED_BY && sent?.developer_id === asha.id, "with the brief's details", JSON.stringify(sent));
   check(n("SELECT COUNT(*) n FROM request_drafts WHERE developer_id = ?", asha.id) === 0, "and the draft is gone");
   check((await settled(() => mails(asha.email, "%request%"), 1)) === 1 && lastMail(asha.email).includes(cleo.email) && lastMail(asha.email).includes("/studio/requests"), "the developer gets one email with the client's address and a link", mails(asha.email));
   r = await ask(cleo);
@@ -491,7 +502,7 @@ async function main() {
   const pid = row(c1.request).project_id ?? 0;
   const project = one("SELECT * FROM projects WHERE id = ?", pid);
   check(row(c1.request).status === "accepted" && projects(drew) === 1 && linked(drew, c1) === 1, "8 accepts at once make one project and one client", `${projects(drew)} ${accepts.map((x) => x.redirect || x.error)}`);
-  check(project?.name === "Booking site" && String(project?.summary).includes("salon") && project?.budget_cents === 200000 && project?.due_date === "2027-03-01" && project?.status === "intake" && project?.client_id === c1.id, "with everything from the brief", JSON.stringify(project));
+  check(project?.name === "Booking site" && String(project?.summary).includes("salon") && project?.budget_cents === 200000 && project?.due_date === NEEDED_BY && project?.status === "intake" && project?.client_id === c1.id, "with everything from the brief", JSON.stringify(project));
   check(accepts.some((x) => x.redirect === `/studio/projects/${pid}`) && n("SELECT COUNT(*) n FROM activity WHERE project_id = ?", pid) === 1, "and opens it");
   check((await settled(() => mails(c1.email), 1)) === 1 && lastMail(c1.email).includes(`/portal/projects/${pid}`), "the client gets one email linking to it", mails(c1.email));
   check((await page(`/portal/projects/${pid}`, c1.jar)).seen.includes("Booking site"), "and can open it");
@@ -537,7 +548,10 @@ async function main() {
   check(portal.seen.includes("Withdrawn") && portal.seen.includes("Use my last brief"), "the portal explains how to use the brief again");
   check((await page("/d/dev-n1/request", w1.jar)).text.includes("/d/dev-n1/request?from=last"), "another developer's form offers it");
   const again = await page(`/d/${finn.handle}/request?from=last`, w1.jar);
-  check(/value="First idea"/.test(again.text) && again.text.includes("salon&#x27;s customers") && /value="2000"/.test(again.text) && /value="2027-03-01"/.test(again.text), "and is filled in with it");
+  check(/value="First idea"/.test(again.text) && again.text.includes("salon&#x27;s customers") && /value="2000"/.test(again.text) && again.text.includes(`value="${NEEDED_BY}"`), "and is filled in with it");
+  db.prepare("UPDATE project_requests SET due_date = '0229-02-13' WHERE id = ?").run(w1.request);
+  const stale = await page(`/d/${finn.handle}/request?from=last`, w1.jar);
+  check(/value="First idea"/.test(stale.text) && !stale.text.includes("0229-02-13"), "without its date once that has passed");
   check(!/value="(First|Someone)/.test((await page(`/d/${finn.handle}/request?from=last`, user("Empty Client", false).jar)).text) && !/value="First/.test((await page(`/d/${finn.handle}/request?from=last`)).text), "but never with someone else's");
   r = await ask(w1, { handle: finn.handle });
   check(waiting(w1) === 1 && !r.error, "after withdrawing they can ask another developer", r.error);

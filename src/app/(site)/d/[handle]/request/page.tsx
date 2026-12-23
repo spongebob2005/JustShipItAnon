@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import { currency } from "@/lib/config";
+import { earliestToday } from "@/lib/dates";
 import { publicProfile } from "@/lib/profiles";
 import { lastBrief } from "@/lib/requests";
 import { BriefForm } from "./brief-form";
@@ -18,8 +19,9 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
   const user = await getUser();
   const last = user && (await lastBrief(user.id));
   const reuse = (await searchParams).from === "last" && last;
+  const from = earliestToday();
   const start = reuse
-    ? { name: reuse.name, details: reuse.details, budget: reuse.budget_cents ? String(reuse.budget_cents / 100) : "", due_date: reuse.due_date ?? "" }
+    ? { name: reuse.name, details: reuse.details, budget: reuse.budget_cents ? String(reuse.budget_cents / 100) : "", due_date: reuse.due_date && reuse.due_date >= from ? reuse.due_date : "" }
     : undefined;
   return (
     <section className="paper-grid border-b-2 border-ink">
@@ -35,7 +37,7 @@ export default async function RequestPage({ params, searchParams }: { params: Pr
             </p>
           )}
           {/* Keyed so the fields fill in when "Use my last brief" is followed without a full page load. */}
-          <BriefForm key={reuse ? "last" : "new"} handle={p.handle} developer={p.name} currency={currency()} start={start} />
+          <BriefForm key={reuse ? "last" : "new"} handle={p.handle} developer={p.name} currency={currency()} from={from} start={start} />
         </div>
       </div>
     </section>

@@ -167,6 +167,23 @@ async function main() {
   check(active(early) === 4, "a developer from before paid plans has no limit", active(early));
   check(!(await isPro(early)), "…but isn't on Pro");
 
+  section("Dates");
+  const dates = () => JSON.stringify([one("SELECT start_date, due_date FROM projects WHERE id = ?", parked), n("SELECT COUNT(*) n FROM milestones WHERE title = 'Dated'"), n("SELECT COUNT(*) n FROM invoices WHERE title = 'Dated'")]);
+  const dated = async (date: string) => {
+    await act("updateProject", { id: parked, name: "Renamed", client_id: client.id, status: "building", start_date: date, due_date: date }, free.cookie);
+    await act("addMilestone", { project_id: parked, title: "Dated", due_date: date }, free.cookie);
+    await act("createInvoice", { project_id: parked, title: "Dated", amount: "1", due_date: date }, free.cookie);
+  };
+  const noDates = dates();
+  for (const bad of ["0229-02-13", "2027-13-45", "2027-02-30", "9999-01-01"]) {
+    await dated(bad);
+    check(dates() === noDates, `${bad} is refused on projects, milestones and invoices`, dates());
+  }
+  await dated("2024-02-29");
+  check(dates() === '[{"start_date":"2024-02-29","due_date":"2024-02-29"},1,1]', "a past date is fine there: work and invoices can be entered late", dates());
+  db.prepare("DELETE FROM invoices WHERE title = 'Dated'").run();
+  db.prepare("DELETE FROM milestones WHERE title = 'Dated'").run();
+
   section("Pro features need Pro");
   check((await page("/studio/invoices/export", free.cookie)).status === 307, "the CSV download is refused");
   check(/Pro/.test((await act("updateProSettings", { reminders: "on" }, free.cookie, true)).error), "reminders and colour are refused");
