@@ -44,11 +44,11 @@ export const site = {
     points: [
       { title: "Your payment link", body: "PayPal, Razorpay, Stripe, a UPI page or bank details: invoices show whatever you already use." },
       { title: "No cut, no middleman", body: "JustShipItAnon never holds, processes or takes a share of what your clients pay you." },
-      { title: "Free for now", body: "No card, no trial clock. If paid plans come later, we'll say so on the site and by email first." },
+      { title: "Free for now", body: "No card, no trial clock. When Pro opens, join before it and you keep unlimited projects for free." },
     ],
   },
 
-  /** Shown only while paid plans are on (config.ts plansEnabled), along with `withPlans` below. */
+  /** The home page's pricing. `soonNote` replaces `note` until Pro can be bought (config.ts plansEnabled). */
   plans: {
     title: "Start free. Go Pro when it's busy.",
     free: {
@@ -66,6 +66,7 @@ export const site = {
       ],
     },
     note: "Shipped and on-hold projects don't count. Cancel Pro any time and nothing is deleted.",
+    soonNote: "Pro isn't on sale yet, and the Free limit doesn't apply until it is. Sign up before then and you keep unlimited projects for free.",
   },
 
   /** Replaces the "free for now" lines once paid plans are on. */
@@ -79,7 +80,7 @@ export const site = {
   faq: [
     {
       q: "What does it cost?",
-      a: "Nothing while we're getting started. If paid plans come later, we'll announce them on the site and by email before anything changes.",
+      a: "Nothing right now. A paid plan, Pro, is opening soon; the price is under Pricing. We'll email you first, and developers who join before then keep unlimited projects for free. Clients never pay to use it.",
     },
     {
       q: "Who handles the money?",

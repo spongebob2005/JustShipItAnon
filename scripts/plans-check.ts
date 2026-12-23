@@ -281,7 +281,7 @@ async function main() {
 
   section("The public pages");
   const home = (await page("/")).text;
-  check(home.includes('id="pricing"') && !home.includes("Free while we"), "home shows pricing and no longer says it's all free");
+  check(home.includes('id="pricing"') && !home.includes("Opening soon") && !home.includes("Free while we"), "home shows pricing and no longer says it's all free");
   check((await page("/terms")).text.includes("Dodo Payments") && (await page("/privacy")).text.includes("Dodo Payments"), "terms and privacy mention the paid plan");
 
   section("With Dodo in test mode, as on the live site now");
@@ -294,7 +294,9 @@ async function main() {
   for (let i = 0; i < 3; i++) await create(other, `Open ${i}`);
   check(active(other) === 3, "there's no project limit");
   const off = (await page("/")).text;
-  check(!off.includes('id="pricing"') && off.includes("Free while we"), "home doesn't mention plans");
+  check(off.includes('id="pricing"') && off.includes("Opening soon") && !off.includes("then upgrade") && off.includes("Free while we"), "home shows the price, with Pro not on sale yet");
+  const refunds = await page("/refunds");
+  check(refunds.status === 200 && refunds.text.includes("within 14 days") && off.includes('href="/refunds"'), "the refund policy is public and linked");
   check(!(await page("/account", other.cookie)).text.includes('id="plan"'), "and neither does Account");
   check((await page("/terms")).text.includes("nothing you already use will start costing money"), "the terms are the current ones");
   check(/isn't available/.test((await act("startProCheckout", {}, other.cookie, true)).error.replace("’", "'")), "a hand-made upgrade request is refused");

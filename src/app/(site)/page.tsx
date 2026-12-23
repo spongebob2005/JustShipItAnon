@@ -12,7 +12,7 @@ export default function Home() {
       <Steps />
       <PortalPreview />
       <Money />
-      {plansEnabled() && <Plans />}
+      <Plans />
       <Faq />
       <Cta />
     </>
@@ -275,7 +275,9 @@ function Money() {
   );
 }
 
+/** Always shown, so the price is public before Pro can be bought; until then Pro says "Opening soon". */
 function Plans() {
+  const open = plansEnabled();
   const plans = [
     { ...site.plans.free, price: "$0", pro: false },
     { ...site.plans.pro, price: PRO_PRICE, pro: true },
@@ -289,16 +291,22 @@ function Plans() {
       <div className="grid max-w-4xl gap-6 grid-cols-1 md:grid-cols-2">
         {plans.map((p) => (
           <article key={p.name} className={`flex flex-col border-2 border-ink bg-card p-6 ${p.pro ? "shadow-[6px_6px_0_var(--signal)]" : ""}`}>
-            <h3 className="text-lg font-bold">{p.name}</h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-lg font-bold">{p.name}</h3>
+              {p.pro && !open && <span className="label border-2 border-ink px-2 py-1 !text-ink">Opening soon</span>}
+            </div>
             <p className="mt-2"><span className="display text-5xl">{p.price}</span> <span className="text-sm text-muted">a month</span></p>
             <ul className="mb-6 mt-6 list-disc space-y-2 pl-5 text-sm text-ink-2">
               {p.features.map((f) => <li key={f}>{f}</li>)}
             </ul>
-            <Link href="/signup" className={`btn mt-auto ${p.pro ? "btn-signal" : ""}`}>{p.pro ? "Sign up, then upgrade" : "Start free"}</Link>
+            <Link href="/signup" className={`btn mt-auto ${p.pro ? "btn-signal" : ""}`}>{!p.pro ? "Start free" : open ? "Sign up, then upgrade" : "Sign up free for now"}</Link>
           </article>
         ))}
       </div>
-      <p className="mt-6 max-w-2xl text-sm text-muted">{site.plans.note}</p>
+      <p className="mt-6 max-w-2xl text-sm text-muted">
+        {open ? site.plans.note : site.plans.soonNote} Tax may be added to the price.{" "}
+        <Link href="/refunds" className="font-semibold underline hover:text-signal-text">Refund policy</Link>
+      </p>
     </section>
   );
 }
