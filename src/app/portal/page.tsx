@@ -1,29 +1,38 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { withdrawRequest } from "@/app/actions/requests";
 import { nowAndNext, ShipmentTrack } from "@/components/shipment-track";
+import { ConfirmButton } from "@/components/forms";
 import { Badge, Progress } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { ago, day, money, pct, projectCode, projectStatus } from "@/lib/format";
+import { ago, day, money, pct, projectCode, projectStatus, requestStatus } from "@/lib/format";
 import { invoicesFor, listProjects, milestonesByProject, recentActivity, reviewsWaiting } from "@/lib/queries";
+import { currentDraft, requestsBy } from "@/lib/requests";
 
 export const metadata: Metadata = { title: "Overview" };
 
-export default async function PortalHome() {
+export default async function PortalHome({ searchParams }: { searchParams: Promise<{ request?: string }> }) {
   const user = await requireUser("portal");
-  const [projects, milestones, reviews, invoices, activity] = await Promise.all([
+  const [projects, milestones, reviews, invoices, activity, requests, draft] = await Promise.all([
     listProjects(user, "portal"),
     milestonesByProject(user.id),
     reviewsWaiting(user.id),
     invoicesFor(user),
     recentActivity(user, "portal", 10),
+    requestsBy(user.id),
+    currentDraft(user.id),
   ]);
+  const justSent = (await searchParams).request === "sent" && requests.some((r) => r.status === "waiting");
+  const reusable = requests.some((r) => r.status === "declined" || r.status === "withdrawn" || r.status === "expired");
   const dueInvoices = invoices.filter((i) => i.status === "sent");
   const active = projects.filter((p) => p.status !== "shipped");
   const waiting = reviews.length + dueInvoices.length;
 
   const summary =
     projects.length === 0
-      ? "Your projects will show up here once we kick off."
+      ? requests.some((r) => r.status === "waiting")
+        ? "Your request is with the developer. If they accept, the project shows up here."
+        : "Your projects will show up here once we kick off."
       : [
           active.length === 0 ? "Everything has shipped." : `${active.length} project${active.length > 1 ? "s" : ""} on the way.`,
           waiting === 0 ? "Nothing needs you right now." : `${waiting} thing${waiting > 1 ? "s" : ""} need${waiting > 1 ? "" : "s"} you.`,
@@ -35,6 +44,16 @@ export default async function PortalHome() {
         <h1 className="display text-4xl sm:text-5xl">Hi, {user.name.split(" ")[0]}.</h1>
         <p className="mt-3 text-lg text-ink-2">{summary}</p>
       </header>
+
+      {justSent && (
+        <p role="status" className="border-2 border-good bg-card px-4 py-3 text-sm font-semibold">Request sent. We&apos;ll email you when they answer.</p>
+      )}
+      {draft && (
+        <p role="status" className="border-2 border-signal bg-signal/10 px-4 py-3 text-sm font-semibold [overflow-wrap:anywhere]">
+          Your request to {draft.developer_name} isn&apos;t sent yet.{" "}
+          <Link href="/request" className="underline underline-offset-2 hover:text-signal-text">Check it and send</Link>
+        </p>
+      )}
 
       {waiting > 0 && (
         <section aria-labelledby="needs-you">
@@ -67,6 +86,40 @@ export default async function PortalHome() {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {requests.length > 0 && (
+        <section aria-labelledby="requests">
+          <h2 id="requests" className="text-lg font-bold">Your requests</h2>
+          <ul className="mt-3 divide-y-2 divide-line border-2 border-ink bg-card">
+            {requests.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+                <div className="min-w-0 flex-1 basis-60 [overflow-wrap:anywhere]">
+                  <p className="font-semibold">
+                    {r.project_id ? <Link href={`/portal/projects/${r.project_id}`} className="underline underline-offset-2 hover:text-signal-text">{r.name}</Link> : r.name}
+                  </p>
+                  <p className="text-sm text-muted">
+                    To {r.developer_name}, {ago(r.created_at)}
+                    {r.status === "waiting" && `. They have until ${day(r.expires_at)} to answer.`}
+                  </p>
+                  {r.note && <p className="mt-2 whitespace-pre-line border-l-2 border-line pl-3 text-sm">{r.note}</p>}
+                </div>
+                <Badge tone={requestStatus[r.status].tone}>{requestStatus[r.status].label}</Badge>
+                {r.status === "waiting" && (
+                  <form action={withdrawRequest}>
+                    <input type="hidden" name="id" value={r.id} />
+                    <ConfirmButton message={`Withdraw "${r.name}"? You can send the same brief to someone else.`} className="btn btn-sm">Withdraw</ConfirmButton>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+          {reusable && (
+            <p className="mt-3 max-w-prose text-sm text-ink-2">
+              Your brief is kept. To send it to someone else, open that developer&apos;s page, choose Request a project, then &ldquo;Use my last brief&rdquo;.
+            </p>
+          )}
         </section>
       )}
 

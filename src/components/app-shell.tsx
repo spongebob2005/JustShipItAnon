@@ -39,9 +39,9 @@ async function navFor(user: User, area: Area): Promise<NavItem[]> {
   ];
 }
 
-/** Does this developer also have a client side (someone else's projects)? Then they get a Studio/Portal switch. */
+/** Does this developer also have a client side (someone else's projects, or a request to someone)? Then they get a Studio/Portal switch. */
 async function alsoAClient(user: User) {
-  return Boolean(await get("SELECT 1 AS ok FROM developer_clients WHERE client_id = ? LIMIT 1", user.id));
+  return Boolean(await get("SELECT 1 AS ok WHERE EXISTS (SELECT 1 FROM developer_clients WHERE client_id = ?) OR EXISTS (SELECT 1 FROM project_requests WHERE client_id = ?)", user.id, user.id));
 }
 
 /**

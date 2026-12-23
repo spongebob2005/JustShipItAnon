@@ -7,7 +7,7 @@ import { z } from "zod";
 import { getUser, requireUser } from "@/lib/auth";
 import { publicProfile } from "@/lib/profiles";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
-import { accept, currentDraft, decline, DRAFT_COOKIE, saveDraft, sendRequest } from "@/lib/requests";
+import { accept, currentDraft, decline, DRAFT_COOKIE, saveDraft, sendRequest, withdraw } from "@/lib/requests";
 import type { FormState } from "@/lib/types";
 
 const HOUR = 60 * 60_000;
@@ -52,6 +52,13 @@ export async function sendDraft(): Promise<FormState> {
   if ("error" in result) return { error: result.error };
   (await cookies()).delete(DRAFT_COOKIE);
   redirect("/portal?request=sent");
+}
+
+/** Portal → Your requests → Withdraw. */
+export async function withdrawRequest(formData: FormData): Promise<void> {
+  const user = await requireUser("portal");
+  await withdraw(Number(formData.get("id")), user.id);
+  revalidatePath("/portal", "layout");
 }
 
 /** Studio → Requests → Accept. */

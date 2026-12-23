@@ -68,6 +68,7 @@ export const landingFor = async (user: Pick<User, "id" | "is_developer">) => ((a
  */
 export async function sendRequest(client: Pick<User, "id">, draft: Draft): Promise<{ id: number } | { error: string }> {
   if (client.id === draft.developer_id) return { error: "This is your own page: you can't send a request to yourself." };
+  await expireRequests(Date.now(), client.id); // an overdue one must not block this one until the daily run
   const result = await tx(async (): Promise<{ id: number } | { error: string }> => {
     const open = await get(
       "SELECT 1 AS ok FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND p.public = 1 AND p.taking = 1 AND u.is_developer = 1",
@@ -132,6 +133,13 @@ export async function requestsFor(developerId: number): Promise<{ waiting: Reque
   return { waiting, answered };
 }
 
+/** A client's own requests, newest first. */
+export const requestsBy = (clientId: number) => all<RequestRow>(`${REQUESTS} WHERE client_id = ? ORDER BY created_at DESC, id DESC LIMIT 10`, Date.now(), clientId);
+
+/** The latest brief this client could send again: one that was declined, withdrawn or never answered. */
+export const lastBrief = async (clientId: number): Promise<Brief | null> =>
+  (await get<RequestRow>(`${REQUESTS} WHERE client_id = ? AND status IN ('declined', 'withdrawn', 'expired') ORDER BY created_at DESC, id DESC LIMIT 1`, Date.now(), clientId)) ?? null;
+
 const GONE = "This request was already answered, was withdrawn or has expired.";
 const NO_ROOM = "Your Free plan already has 2 active projects. Ship one, put it on hold or upgrade to Pro, then accept this. It stays here until it expires.";
 
@@ -175,4 +183,24 @@ export async function decline(requestId: number, developerId: number, note: stri
   if (!changes) return { error: GONE };
   await notifyRequestAnswered(requestId);
   return { ok: true };
+}
+
+/** The client takes a waiting request back. Nobody is emailed. */
+export const withdraw = (requestId: number, clientId: number) =>
+  run("UPDATE project_requests SET status = 'withdrawn', answered_at = ? WHERE id = ? AND client_id = ? AND status = 'waiting'", Date.now(), requestId, clientId);
+
+/** Most closed in one go, so their emails can't use up the email service's daily allowance. The rest go the next day. */
+const MAX_EXPIRED_PER_RUN = 100;
+
+/** Closes requests nobody answered in time (all, or one client's) and tells each client once. Returns how many. */
+export async function expireRequests(now = Date.now(), clientId?: number): Promise<number> {
+  // Each row is returned only to the run that changed it, so two at once never email the same client twice.
+  const rows = await all<{ id: number }>(
+    `UPDATE project_requests SET status = 'expired', answered_at = ?
+      WHERE status = 'waiting' AND id IN (SELECT id FROM project_requests WHERE status = 'waiting' AND expires_at <= ? AND client_id = COALESCE(?, client_id) ORDER BY expires_at LIMIT ?)
+      RETURNING id`,
+    now, now, clientId ?? null, MAX_EXPIRED_PER_RUN,
+  );
+  for (const r of rows) await notifyRequestAnswered(r.id, clientId === undefined);
+  return rows.length;
 }

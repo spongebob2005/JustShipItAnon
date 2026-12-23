@@ -14,7 +14,6 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hashPassword } from "../src/lib/password";
-import { handleError } from "../src/lib/profiles";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PORT = Number(process.env.REQUESTS_PORT ?? 3193);
@@ -72,7 +71,7 @@ const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) 
 type Reply = { status: number; text: string; redirect: string; error: string; message: string };
 /** The page each form is on. Next forwards an action posted elsewhere, and drops any cookie it sets. */
 const FORM_PAGE: Record<string, string> = {
-  saveBrief: "/d/asha/request", sendDraft: "/request", saveProfile: "/studio/profile", login: "/login", signUp: "/signup", confirmEmail: "/verify",
+  saveBrief: "/d/asha/request", sendDraft: "/request", saveProfile: "/studio/profile", withdrawRequest: "/portal", login: "/login", signUp: "/signup", confirmEmail: "/verify",
 };
 /** Calls a (prevState, formData) server action as the browser does; `plain` for (formData) actions. */
 async function act(name: string, fields: Record<string, string | number>, jar = new Jar(), o: { ip?: string; plain?: boolean } = {}): Promise<Reply> {
@@ -152,6 +151,9 @@ const stopServer = () =>
 type Who = { id: number; jar: Jar; email: string; name: string };
 
 async function main() {
+  // Before anything that opens the database is loaded: it reads its path once.
+  Object.assign(process.env, { DATABASE_PATH: DB_PATH, TURSO_DATABASE_URL: "", APP_URL: BASE, RESEND_API_KEY: "", BREVO_API_KEY: "", GMAIL_ADDRESS: "" });
+  const { handleError } = await import("../src/lib/profiles");
   await start(ENV);
   await page("/portal", new Jar("nobody")); // the first query creates the tables
   const db = new DatabaseSync(DB_PATH, { timeout: 10_000 });
@@ -515,6 +517,57 @@ async function main() {
   exec("UPDATE projects SET status = 'shipped' WHERE developer_id = ?", drew.id);
   await act("acceptRequest", { id: refused[0].request }, drew.jar);
   check(row(refused[0].request).status === "accepted", "once there's room, it can be accepted");
+
+  /* ================================================================ */
+  section("The client's side");
+  const ella = await publicDev();
+  const finn = await publicDev();
+  const w1 = await asked(ella, { name: "First idea" });
+  const other = await asked(finn, { name: "Someone else's idea" });
+  let portal = await page("/portal?request=sent", w1.jar);
+  check(portal.seen.includes("First idea") && portal.seen.includes("Waiting for an answer") && /Request sent/.test(portal.seen), "the portal shows the request and its state", portal.seen.slice(0, 300));
+  check(!(await page("/portal", other.jar)).seen.includes("First idea"), "only to the person who sent it");
+  await act("withdrawRequest", { id: w1.request }, other.jar, { plain: true });
+  check(Boolean(ACTION.withdrawRequest) && row(w1.request).status === "waiting", "and only they can withdraw it");
+  const before = mails(ella.email);
+  await act("withdrawRequest", { id: w1.request }, w1.jar, { plain: true });
+  await act("withdrawRequest", { id: w1.request }, w1.jar, { plain: true });
+  check(row(w1.request).status === "withdrawn" && (await settled(() => mails(ella.email), before)) === before && mails(w1.email) === 0, "withdrawing emails nobody");
+  portal = await page("/portal", w1.jar);
+  check(portal.seen.includes("Withdrawn") && portal.seen.includes("Use my last brief"), "the portal explains how to use the brief again");
+  check((await page("/d/dev-n1/request", w1.jar)).text.includes("/d/dev-n1/request?from=last"), "another developer's form offers it");
+  const again = await page(`/d/${finn.handle}/request?from=last`, w1.jar);
+  check(/value="First idea"/.test(again.text) && again.text.includes("salon&#x27;s customers") && /value="2000"/.test(again.text) && /value="2027-03-01"/.test(again.text), "and is filled in with it");
+  check(!/value="(First|Someone)/.test((await page(`/d/${finn.handle}/request?from=last`, user("Empty Client", false).jar)).text) && !/value="First/.test((await page(`/d/${finn.handle}/request?from=last`)).text), "but never with someone else's");
+  r = await ask(w1, { handle: finn.handle });
+  check(waiting(w1) === 1 && !r.error, "after withdrawing they can ask another developer", r.error);
+
+  const mixed = await asked(ella);
+  await Promise.all([act("acceptRequest", { id: mixed.request }, ella.jar), act("withdrawRequest", { id: mixed.request }, mixed.jar, { plain: true })]);
+  const end = row(mixed.request);
+  check((end.status === "accepted" && projects(ella) === 1) || (end.status === "withdrawn" && projects(ella) === 0), "accepting and withdrawing at once ends in exactly one of them", `${end.status} ${projects(ella)}`);
+
+  const slow = await asked(finn, { name: "Slow one" });
+  exec("UPDATE project_requests SET expires_at = ? WHERE id = ?", Date.now() - 1, slow.request);
+  check((await page("/portal", slow.jar)).seen.includes("No answer in time"), "an overdue request shows as unanswered before the daily run");
+  r = await ask(slow, { handle: ella.handle });
+  check(waiting(slow) === 1 && row(slow.request).status === "expired", "and doesn't block a new one", r.error);
+  check((await settled(() => mails(slow.email), 1)) === 1 && /14 days/.test(lastMail(slow.email)), "its client is told once", mails(slow.email));
+  const slow2 = await asked(finn);
+  exec("UPDATE project_requests SET expires_at = ? WHERE id = ?", Date.now() - 1, slow2.request);
+  const lib = await import("../src/lib/requests");
+  const overdue = n("SELECT COUNT(*) n FROM project_requests WHERE status = 'waiting' AND expires_at <= ?", Date.now());
+  const ran = await Promise.all([lib.expireRequests(), lib.expireRequests()]);
+  check(overdue > 0 && ran[0] + ran[1] === overdue && row(slow2.request).status === "expired" && mails(slow2.email) === 1, "two daily runs at once mark and email it once", `${ran} of ${overdue}, ${mails(slow2.email)}`);
+  check(row(other.request).status === "waiting", "and leave the rest alone");
+
+  const devAsClient = user("Both Sides", true);
+  check(!(await page("/studio", devAsClient.jar)).text.includes('aria-label="Switch side"'), "a developer who is nobody's client has no portal switch");
+  await ask(devAsClient, { handle: finn.handle });
+  check((await page("/studio", devAsClient.jar)).text.includes('aria-label="Switch side"') && (await page("/portal", devAsClient.jar)).seen.includes("Booking site"), "until they send a request, which they can see there");
+  const unsent = user("Unsent Client", false);
+  await brief(unsent.jar, { handle: finn.handle });
+  check(/href="\/request"/.test((await page("/portal", unsent.jar)).text), "a brief not sent yet is one click away on the portal");
 
   await stopServer();
   db.close();
