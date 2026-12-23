@@ -5,12 +5,13 @@ import { z } from "zod";
 import { mentionsPlatform, PLATFORM_NAME_ERROR, plainName } from "@/lib/names";
 import { getUser, homeFor, requireUser } from "@/lib/auth";
 import { appUrl } from "@/lib/config";
-import { get, run } from "@/lib/db";
+import { get, run, tx } from "@/lib/db";
 import { sendSignupLink, sendVerifyLink, VERIFY_TTL_MS } from "@/lib/account-email";
 import { renderEmail, sendEmail } from "@/lib/email";
 import { hashPassword, MAX_PASSWORD_LENGTH, PasswordChecksBusy, verifyPassword } from "@/lib/password";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
 import { createPendingSignup, dropPendingSignups, peekPendingSignup, takePendingSignup } from "@/lib/pending-signup";
+import { currentDraft, draftByHash, keepDraft, sendRequest } from "@/lib/requests";
 import { consumeToken } from "@/lib/tokens";
 import type { FormState } from "@/lib/types";
 
@@ -39,7 +40,10 @@ const SignUp = z.object({
     .max(MAX_PASSWORD_LENGTH, `That password is too long (${MAX_PASSWORD_LENGTH} characters at most).`),
 });
 
-/** A developer creates their own account. Clients join through a developer's invite instead. */
+/**
+ * Someone creates their own account: a client with kind=client, otherwise a developer. With request=1
+ * the brief waiting in this browser is sent as soon as they confirm their address.
+ */
 export async function signUp(_: FormState, formData: FormData): Promise<FormState> {
   const fields = { name: String(formData.get("name") ?? "").slice(0, 120), email: String(formData.get("email") ?? "").slice(0, 200) };
   const parsed = SignUp.safeParse({ name: formData.get("name") ?? "", email: formData.get("email") ?? "", password: formData.get("password") ?? "" });
@@ -62,7 +66,13 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
   );
   if (!existing) {
     // No account yet: it's created only when this sign-up's link is used (see confirmEmail).
-    const token = await createPendingSignup({ email, name, password_hash: passwordHash, terms_accepted_at: Date.now() }, VERIFY_TTL_MS);
+    const client = formData.get("kind") === "client";
+    const draft = client && formData.get("request") === "1" ? await currentDraft() : null;
+    if (draft) await keepDraft(draft.token_hash);
+    const token = await createPendingSignup(
+      { email, name, password_hash: passwordHash, terms_accepted_at: Date.now(), is_developer: client ? 0 : 1, draft_hash: draft?.token_hash ?? null },
+      VERIFY_TTL_MS,
+    );
     await sendSignupLink(email, token);
     return { ok: true, message: CHECK_INBOX };
   }
@@ -109,14 +119,27 @@ export async function confirmEmail(_: FormState, formData: FormData): Promise<Fo
   const signup = pending && (await takePendingSignup(token));
   if (signup) {
     const now = Date.now();
-    const { changes } = await run(
-      `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, developer_since, email_verified_at, terms_accepted_at)
-       VALUES (?, ?, ?, 'client', ?, 1, ?, ?, ?) ON CONFLICT (email) DO NOTHING`,
-      signup.email, signup.name, signup.password_hash, now, now, now, signup.terms_accepted_at,
-    );
+    const id = await tx(async () => {
+      const made = await run(
+        `INSERT INTO users (email, name, password_hash, role, created_at, is_developer, developer_since, email_verified_at, terms_accepted_at)
+         VALUES (?, ?, ?, 'client', ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING`,
+        signup.email, signup.name, signup.password_hash, now, signup.is_developer ? 1 : 0, signup.is_developer ? now : null, now, signup.terms_accepted_at,
+      );
+      if (!made.changes) return null;
+      // The brief is theirs now, so it's there when they sign in, whichever device they use.
+      if (signup.draft_hash) await run("UPDATE request_drafts SET user_id = ? WHERE token_hash = ? AND user_id IS NULL", made.id, signup.draft_hash);
+      return made.id;
+    });
     await dropPendingSignups(signup.email);
-    if (!changes) return { error: "That email already has an account. Sign in, or use Forgot password." };
-    redirect("/login?confirmed=1");
+    if (!id) return { error: "That email already has an account. Sign in, or use Forgot password." };
+    let request = "";
+    if (signup.draft_hash) {
+      const draft = await draftByHash(signup.draft_hash);
+      // The account stands whatever happens to the request.
+      const sent = draft && (await sendRequest({ id }, draft).catch((e) => void console.error("[requests] send after sign-up failed:", e)));
+      request = sent && "id" in sent ? "&request=sent" : "&request=kept";
+    }
+    redirect(`/login?confirmed=1${request}`);
   }
 
   // A link sent to an existing account that hasn't confirmed its address yet.

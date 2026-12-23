@@ -232,6 +232,9 @@ async function main() {
     await act("shipDeliverable", { project_id: pid, title: "Homepage", url: "https://example.com", notes: "v1" }, { jar: by, page: `/studio/projects/${pid}` });
     clients.push({ jar, email, pw, id, pid, inv, dev });
   }
+  const HANDLE = "stress-dev";
+  await act("saveProfile", { handle: HANDLE, headline: "Built for load", about: "x".repeat(1000), skills: "Next.js, SQL", public: "on", taking: "on" }, { jar: developers[0].jar, page: "/studio/profile", withState: true });
+  check((await page(`/d/${HANDLE}`)).status === 200, "one developer has a public page");
   seed.close();
   check(
     count("users") === CLIENTS + DEVELOPERS && count("projects") === CLIENTS && count("invoices") === CLIENTS,
@@ -250,6 +253,7 @@ async function main() {
   for (const c of [10, 50, 200]) await load("GET / (home)", c, () => page("/").then((r) => r.status));
   await load("GET /login", 50, () => page("/login").then((r) => r.status));
   await load("GET /signup", 50, () => page("/signup").then((r) => r.status));
+  for (const c of [50, 200]) await load("GET /d/:handle (developer page)", c, () => page(`/d/${HANDLE}`).then((r) => r.status));
   for (const c of [10, 50, 100]) await load("GET /portal (signed-in client)", c, (i) => page("/portal", pick(i).jar).then((r) => r.status));
   await load("GET /portal/projects/:id", 50, (i) => page(`/portal/projects/${pick(i).pid}`, pick(i).jar).then((r) => r.status));
   await load("GET /invoices/:id", 50, (i) => page(`/invoices/${pick(i).inv}`, pick(i).jar).then((r) => r.status));
@@ -329,6 +333,18 @@ async function main() {
     check(made === ok, "every accepted sign-up is stored once", `${ok} accepted, ${made} stored`);
     check(count("users") === CLIENTS + DEVELOPERS, "no account exists until its email link is used");
     console.log(`  emails table rows now: ${count("emails")} (emails are queued there since no email service is set)`);
+  }
+
+  /* ---------- brief flood ---------- */
+  section("Project briefs, no account needed: 200 from one IP, then 200 from 200 IPs");
+  {
+    const send = (i: number, ip?: string) =>
+      act("saveBrief", { handle: HANDLE, name: `Brief ${i}`, details: "A site for my shop, please. ".repeat(100), budget: "", due_date: "" }, { page: `/d/${HANDLE}/request`, withState: true, ip });
+    const one = await load("saveBrief, one IP", 50, async (i) => (await send(i, "203.0.113.77")).status, { total: 200 });
+    check(one.errors === 0 && count("request_drafts") === 10, "one address stores 10 an hour, however fast it sends", `${count("request_drafts")} stored`);
+    const many = await load("saveBrief, many IPs", 50, async (i) => (await send(i)).status, { total: 200 });
+    check(many.errors === 0 && count("request_drafts") === 210, "real visitors all get through", `${count("request_drafts")} stored`);
+    check(count("project_requests") === 0, "and nothing reaches the developer without an account");
   }
 
   /* ---------- oversized bodies ---------- */

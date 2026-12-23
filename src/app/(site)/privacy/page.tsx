@@ -45,6 +45,12 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <strong>When a developer invites you:</strong> the name and email they entered, so we can send the invite.
         </li>
         <li>
+          <strong>If you make a public developer page:</strong> what you write on it: headline, about, skills, starting price and links.
+        </li>
+        <li>
+          <strong>When you ask a developer for a project:</strong> the brief you write, with any budget and date, and their answer.
+        </li>
+        <li>
           <strong>Your projects:</strong> milestones, deliverables and their reviews, messages, activity and invoices.
         </li>
         <li>
@@ -61,10 +67,19 @@ const sections: { title: string; body: React.ReactNode }[] = [
   {
     title: "Who can see what",
     body: (
-      <p>
-        A project is visible to its developer and its client, and to nobody else on {site.name}. A developer sees the name,
-        email and company of the clients they invited, and nothing about any other work those clients do here.
-      </p>
+      <>
+        <p>
+          A project is visible to its developer and its client, and to nobody else on {site.name}. A developer sees the name,
+          email and company of their own clients, and nothing about any other work those clients do here.
+        </p>
+        <p className="mt-3">
+          A developer&apos;s page is private until they make it public. Then anyone with the link can see it, along with their
+          business name or name, but never their email. They can switch it off at any time under Studio → Profile.
+        </p>
+        <p className="mt-3">
+          When you send a project request, that developer, and nobody else, sees your name, email and brief.
+        </p>
+      </>
     ),
   },
   {
@@ -72,7 +87,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <p>
         Only the cookies the site needs to work: one that keeps you signed in, short-lived ones used during a sign-in, one
-        that recognises a browser you&apos;ve signed in from before, and one that remembers your light or dark theme. No
+        that recognises a browser you&apos;ve signed in from before, one that keeps a project brief you haven&apos;t sent yet, and
+        one that remembers your light or dark theme. No
         advertising or tracking cookies, and no analytics.
       </p>
     ),
@@ -81,7 +97,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     title: "What we use it for",
     body: (
       <p>
-        To run your account and projects, send the emails the site sends (confirmations, invites, updates, invoices), and keep
+        To run your account and projects, send the emails the site sends (confirmations, invites, project requests, updates, invoices), and keep
         the site secure. We don&apos;t sell your data, share it with advertisers, or use it for anything else.
       </p>
     ),
@@ -110,7 +126,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <p>
         Account and project data stays while your account is open, so project history and invoices remain available to both
-        sides. Ask us and we&apos;ll delete your account. Projects you shared with someone else stay visible to them until
+        sides. A brief you write but don&apos;t send is kept for 24 hours, then deleted in the next daily clean-up. Ask us and we&apos;ll delete your account. Projects you shared with someone else stay visible to them until
         they delete them, because they hold their own records of that work.
       </p>
     ),
@@ -134,7 +150,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
 export default function PrivacyPage() {
   return (
     <LegalPage
-      updated={plansEnabled() ? "22 December 2026" : "21 December 2026"}
+      updated="23 December 2026"
       title="Privacy"
       accent="notice."
       lead={<>{site.name} keeps only what it needs to run your account and projects. Here&apos;s what that is, why, and who else touches it.</>}

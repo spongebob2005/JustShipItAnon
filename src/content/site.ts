@@ -1,6 +1,6 @@
 /**
  * The public site's copy (home page, footer), in one place. The home page is for freelance
- * developers: clients join through a developer's invite, so there's nothing for them to sign up to yet.
+ * developers: clients join from a developer's page or an invite.
  * Say only what works today; anything not built yet stays off this page.
  */
 export const site = {
@@ -10,8 +10,8 @@ export const site = {
   /** Three short sentences: the hero shows one per line, the last in orange. */
   tagline: "Ship the build. Get the approval. Get paid.",
   pitch:
-    "A client portal for freelance developers. Invite your clients, ship every build to their project page, and let them approve it and pay your invoice, all in one place.",
-  clientsNote: "Here as a client? You join through your developer's invite, then sign in to follow your projects.",
+    "A client portal for freelance developers. Bring in your clients, ship every build to their project page, and let them approve it and pay your invoice, all in one place.",
+  clientsNote: "Here as a client? Join from your developer's page or their invite, then sign in to follow your projects.",
 
   ticker: [
     "Free while we're getting started",
@@ -23,7 +23,7 @@ export const site = {
   ],
 
   features: [
-    { code: "01", title: "Invite your clients", body: "Add a client by name and email. They get a link, make a free account, and see only their projects with you." },
+    { code: "01", title: "Bring in your clients", body: "Invite a client by email, or share your own page: people send you a project request, and you accept or decline." },
     { code: "02", title: "Milestones as a route", body: "Plan each project in milestones. Your client sees where it stands without having to ask." },
     { code: "03", title: "Every version kept", body: "Ship a preview link with notes. Each new version sits next to the last, so v2 is easy to compare with v1." },
     { code: "04", title: "Reviews in one click", body: "Your client approves a deliverable or requests changes with a note. You get an email either way." },
@@ -32,7 +32,7 @@ export const site = {
   ],
 
   steps: [
-    { step: "Invite", body: "Add your client. They accept the invite and make a free account in a minute." },
+    { step: "Invite", body: "Add your client, or accept a request from your page. They make a free account in a minute." },
     { step: "Plan", body: "Open a project with milestones, dates and a budget. It becomes the route your client follows." },
     { step: "Ship", body: "Post a preview link with notes. Shipping the same deliverable again makes a new version." },
     { step: "Review", body: "Your client approves it or asks for changes with a note, from their project page." },
@@ -88,7 +88,11 @@ export const site = {
     },
     {
       q: "Do my clients need an account?",
-      a: "Yes, a free one. They make it from your invite link with a password or Google, and see only the projects they're on.",
+      a: "Yes, a free one. They make it from your page or your invite, with a password or Google, and see only the projects they're on.",
+    },
+    {
+      q: "Can new clients find their way to me?",
+      a: "You get your own page to share, with your skills, past work and starting price. Anyone with the link can send you a project request. Accept it and it becomes a project, with them as your client.",
     },
     {
       q: "Can a client work with more than one developer?",
@@ -100,7 +104,7 @@ export const site = {
     },
     {
       q: "I'm a client. How do I join?",
-      a: "Through your developer: ask them to invite you from their Clients page. There's no open sign-up for clients yet.",
+      a: "From your developer's page or an invite. On their page, choose Request a project; if you've already agreed on the work, ask them to invite you by email instead.",
     },
   ],
 };

@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS email_tokens (
   used_at INTEGER
 );
 
--- A developer sign-up waiting for its email to be confirmed. The account is only created then, with
+-- A sign-up waiting for its email to be confirmed. The account is only created then, with
 -- this sign-up's details, so nobody can claim an address they can't read. Each sign-up has its own link.
 CREATE TABLE IF NOT EXISTS pending_signups (
   token_hash TEXT PRIMARY KEY,
@@ -255,6 +255,66 @@ CREATE TABLE IF NOT EXISTS project_templates (
 );
 CREATE INDEX IF NOT EXISTS idx_project_templates_developer ON project_templates(developer_id);
 
+-- A developer's public page (/d/<handle>). skills: one per line. links: JSON [{title,url}].
+CREATE TABLE IF NOT EXISTS developer_profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  handle TEXT UNIQUE COLLATE NOCASE,
+  headline TEXT,
+  about TEXT,
+  skills TEXT NOT NULL DEFAULT '',
+  from_cents INTEGER,
+  links TEXT NOT NULL DEFAULT '[]',
+  taking INTEGER NOT NULL DEFAULT 1,
+  public INTEGER NOT NULL DEFAULT 0,
+  public_since INTEGER,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_developer_profiles_public ON developer_profiles(public, taking, public_since);
+
+-- Every handle an account has ever used. An old one keeps forwarding to the new one and stays that
+-- account's, so nobody can take over a link that was already shared.
+CREATE TABLE IF NOT EXISTS profile_handles (
+  handle TEXT PRIMARY KEY COLLATE NOCASE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+
+-- A project brief written on a developer's page, kept for a day until its writer has an account and
+-- sends it. Found by a random token in their cookie (hash only here), or by user_id once they have one.
+CREATE TABLE IF NOT EXISTS request_drafts (
+  token_hash TEXT PRIMARY KEY,
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  details TEXT NOT NULL,
+  budget_cents INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_request_drafts_user ON request_drafts(user_id);
+CREATE INDEX IF NOT EXISTS idx_request_drafts_expires ON request_drafts(expires_at);
+
+-- A client's request to one developer: waiting, accepted, declined, withdrawn or expired.
+CREATE TABLE IF NOT EXISTS project_requests (
+  id INTEGER PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  details TEXT NOT NULL,
+  budget_cents INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  note TEXT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  expires_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_waiting_request ON project_requests(client_id) WHERE status = 'waiting';
+CREATE INDEX IF NOT EXISTS idx_project_requests_developer ON project_requests(developer_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_project_requests_client ON project_requests(client_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_project_requests_project ON project_requests(project_id);
+
 -- One-off facts about this install, such as when paid plans first went live.
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
@@ -302,6 +362,9 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   // Pro: the colour on a developer's invoices, and whether unpaid ones get reminder emails.
   ["users", "accent_color", "ALTER TABLE users ADD COLUMN accent_color TEXT"],
   ["users", "invoice_reminders", "ALTER TABLE users ADD COLUMN invoice_reminders INTEGER NOT NULL DEFAULT 0"],
+  // Clients can sign up too. Rows from before that are all developers. draft_hash: the brief to send on confirming.
+  ["pending_signups", "is_developer", "ALTER TABLE pending_signups ADD COLUMN is_developer INTEGER NOT NULL DEFAULT 1"],
+  ["pending_signups", "draft_hash", "ALTER TABLE pending_signups ADD COLUMN draft_hash TEXT"],
   // The last reminder sent for an invoice, as days past its due date (-1: none yet).
   ["invoices", "reminder_stage", "ALTER TABLE invoices ADD COLUMN reminder_stage INTEGER NOT NULL DEFAULT -1"],
   // The developer who runs the project. NULL only before the platform upgrade.

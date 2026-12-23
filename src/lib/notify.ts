@@ -4,6 +4,7 @@
  *
  * Each project's emails go between its client and its developer.
  */
+import { EMAIL_DAILY_LIMIT, EMAIL_WARN_AT } from "./email-volume";
 import { appUrl } from "./config";
 import { get } from "./db";
 import { queueEmails, renderEmail, sendEmail, type EmailMessage } from "./email";
@@ -50,6 +51,67 @@ function operatorRecipients(): string[] {
 }
 
 const firstName = (name: string) => name.split(" ")[0];
+
+/* ---------------- project requests ---------------- */
+
+/** A client asked this developer to take on a project. */
+export async function notifyRequestReceived(requestId: number) {
+  const r = await get<{ name: string; details: string; client_name: string; client_email: string; developer_name: string; developer_email: string }>(
+    `SELECT r.name, r.details, u.name AS client_name, u.email AS client_email, dv.name AS developer_name, dv.email AS developer_email
+       FROM project_requests r JOIN users u ON u.id = r.client_id JOIN users dv ON dv.id = r.developer_id WHERE r.id = ?`,
+    requestId,
+  );
+  if (!r) return;
+  const base = await appUrl();
+  queueEmails([
+    renderEmail({
+      to: r.developer_email,
+      subject: `New project request: ${r.name}`,
+      heading: "New project request",
+      paragraphs: [
+        `Hi ${firstName(r.developer_name)},`,
+        `${r.client_name} (${r.client_email}) found your page and would like you to take on "${r.name}". Accept or decline it within 14 days. You can reply to this email to ask them something first.`,
+      ],
+      quote: r.details.length > 500 ? `${r.details.slice(0, 500)}…` : r.details,
+      cta: { label: "See the request", url: `${base}/studio/requests` },
+      fromName: r.client_name,
+      replyTo: { email: r.client_email, name: r.client_name },
+    }),
+  ]);
+}
+
+/**
+ * Tells the client their request was accepted, declined or ran out of time. `wait`: send before
+ * returning, for the daily job, rather than after the reply to a visitor.
+ */
+export async function notifyRequestAnswered(requestId: number, wait = false) {
+  const r = await get<{ name: string; status: string; note: string | null; project_id: number | null; client_name: string; client_email: string; developer_name: string; developer_contact: string | null }>(
+    `SELECT r.name, r.status, r.note, r.project_id, u.name AS client_name, u.email AS client_email,
+            COALESCE(dv.business_name, dv.name) AS developer_name, dv.contact_email AS developer_contact
+       FROM project_requests r JOIN users u ON u.id = r.client_id JOIN users dv ON dv.id = r.developer_id WHERE r.id = ?`,
+    requestId,
+  );
+  if (!r) return;
+  const base = await appUrl();
+  const said = {
+    accepted: { heading: "Your request was accepted", body: `${r.developer_name} accepted "${r.name}". It has its own page now, where you can follow the work, send messages and find invoices.` },
+    declined: { heading: "Your request was declined", body: `${r.developer_name} can't take on "${r.name}". Your brief is kept, so you can send it to another developer.` },
+    expired: { heading: "Your request ran out of time", body: `${r.developer_name} didn't answer "${r.name}" within 14 days. Your brief is kept, so you can send it to another developer.` },
+  }[r.status];
+  if (!said) return;
+  const email = renderEmail({
+    to: r.client_email,
+    subject: `${said.heading}: ${r.name}`,
+    heading: said.heading,
+    paragraphs: [`Hi ${firstName(r.client_name)},`, said.body],
+    quote: r.note,
+    cta: r.project_id ? { label: "Open the project", url: `${base}/portal/projects/${r.project_id}` } : { label: "Open your portal", url: `${base}/portal` },
+    fromName: r.developer_name,
+    replyTo: r.developer_contact ? { email: r.developer_contact, name: r.developer_name } : null,
+  });
+  if (wait) await sendEmail(email);
+  else queueEmails([email]);
+}
 
 /* ---------------- deliverables ---------------- */
 
@@ -244,6 +306,22 @@ export async function notifyDoubleSubscription(userId: number, subscriptionId: s
   }
 }
 
+/** The site is close to the most emails its free plan sends in a day (see email-volume.ts). */
+export async function notifyEmailVolume() {
+  for (const to of operatorRecipients()) {
+    await sendEmail(
+      renderEmail({
+        to,
+        subject: "The site is close to its daily email limit",
+        heading: "Close to the daily email limit",
+        paragraphs: [
+          `At least ${EMAIL_WARN_AT} emails went out in the last 24 hours. Brevo's free plan stops at ${EMAIL_DAILY_LIMIT} a day.`,
+          "Beyond that, nothing arrives until the next day, sign-up and password links included. Signing up with Google still works. If this keeps happening, it's time for a bigger Brevo plan.",
+        ],
+      }),
+    );
+  }
+}
 
 /** Weekly while the Brevo API key is close to its expiry date (see the brevo-keepalive schedule). */
 export async function notifyBrevoKeyExpiring(daysLeft: number, expires: Date) {

@@ -1,12 +1,14 @@
 /**
  * Upgrade check: starts the app's database code on a copy of a pre-platform database (one studio
  * admin, two clients, projects, invoices, messages) and checks the one-time upgrade to developer
- * accounts keeps every row and runs only once.
+ * accounts keeps every row and runs only once. Then the same for a database from before developer
+ * pages and project requests.
  *
  *   npm run upgrade:check
  *
  * Uses a throwaway file in the OS temp folder; never touches data/ or Turso. Exits non-zero on any failure.
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -109,6 +111,33 @@ async function main() {
   const fresh = r.prepare("SELECT password_hash, email_verified_at FROM users WHERE email = 'new@old.test'").get() as { password_hash: string; email_verified_at: number | null };
   check(fresh.password_hash === "scrypt$n" && fresh.email_verified_at === null, "a later start leaves accounts made after the upgrade alone", JSON.stringify(fresh));
   r.close();
+
+  await fromStageOne();
+}
+
+/** A database from just before developer pages and requests, with a sign-up still waiting for its email link. */
+async function fromStageOne() {
+  console.log("\n\x1b[1mUpgrade to developer pages and requests\x1b[0m");
+  const { peekPendingSignup } = await import("../src/lib/pending-signup");
+  const token = crypto.randomBytes(32).toString("base64url");
+  const before = new DatabaseSync(DB_PATH, { timeout: 5000 });
+  before.exec("DROP TABLE project_requests; DROP TABLE request_drafts; DROP TABLE profile_handles; DROP TABLE developer_profiles;");
+  before.exec("ALTER TABLE pending_signups DROP COLUMN is_developer; ALTER TABLE pending_signups DROP COLUMN draft_hash;");
+  before.prepare("INSERT INTO pending_signups (token_hash, email, name, password_hash, terms_accepted_at, expires_at) VALUES (?, 'mid@old.test', 'Mid', 'scrypt$m', ?, ?)")
+    .run(crypto.createHash("sha256").update(token).digest("hex"), Date.now(), Date.now() + 1e8);
+  const tables = (before.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
+  const counts = (d: DatabaseSync) => JSON.stringify(tables.map((t) => [t, Number((d.prepare(`SELECT COUNT(*) n FROM "${t}"`).get() as { n: number }).n)]));
+  const had = counts(before);
+  before.close();
+  await start();
+  await start();
+  const after = new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 });
+  check(counts(after) === had, "every table keeps every row", counts(after));
+  check(["developer_profiles", "profile_handles", "request_drafts", "project_requests"].every((t) => after.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(t)), "the new tables are there");
+  check((after.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check === "ok", "the database is intact");
+  after.close();
+  const waiting = await peekPendingSignup(token);
+  check(waiting?.is_developer === 1 && waiting.draft_hash === null && waiting.password_hash === "scrypt$m", "a sign-up already waiting for its link still makes a developer", JSON.stringify(waiting));
 }
 
 main()

@@ -528,8 +528,16 @@ async function main() {
 
   /* ---------- studio-only actions ---------- */
   section("Developer-only actions refuse clients and strangers");
+  // Alice has asked dana for another project; nobody but dana may answer it.
+  const w = new DatabaseSync(DB_PATH, { timeout: 5000 });
+  const request = Number(w.prepare("INSERT INTO project_requests (client_id, developer_id, name, details, created_at, expires_at) VALUES (?, ?, 'Second site', 'Another site, please.', ?, ?)")
+    .run(A.id, devId, Date.now(), Date.now() + 14 * 86_400_000).lastInsertRowid);
+  w.close();
+  const requestStatus = () => q<{ status: string }>("SELECT status FROM project_requests WHERE id = ?", request).status;
   const snapshot = () =>
     JSON.stringify([
+      requestStatus(),
+      q("SELECT (SELECT COUNT(*) FROM projects) p, (SELECT COUNT(*) FROM developer_clients) c, (SELECT COUNT(*) FROM developer_profiles) d, (SELECT COUNT(*) FROM profile_handles) h"),
       q("SELECT name, status, client_id FROM projects WHERE id = ?", pid),
       q("SELECT status, amount_cents FROM invoices WHERE id = ?", inv),
       q("SELECT (SELECT COUNT(*) FROM invoices) i, (SELECT COUNT(*) FROM deliverables) d, (SELECT COUNT(*) FROM milestones) m, (SELECT COUNT(*) FROM users) u"),
@@ -546,6 +554,9 @@ async function main() {
     ["shipDeliverable", { project_id: pid, title: "evil", url: "https://evil.test" }],
     ["deleteDeliverable", { id: del }],
     ["startTwoStep", {}, true],
+    ["acceptRequest", { id: request }, true],
+    ["declineRequest", { id: request, note: "no" }, true],
+    ["saveProfile", { handle: "not-a-dev", headline: "Pwned", public: "on", taking: "on" }, true],
   ];
   for (const [who, jar] of [["alice (own project)", A.jar], ["bob", B.jar], ["stranger", undefined]] as const) {
     let unchanged = 0;
@@ -558,12 +569,22 @@ async function main() {
     check(unchanged === attempts.length, `${who}: all ${attempts.length} developer actions change nothing`);
   }
 
+  for (const [who, jar] of [["bob", B.jar], ["a stranger", undefined]] as const) {
+    await act("withdrawRequest", { id: request }, { jar, page: "/portal" });
+    check(requestStatus() === "waiting", `${who} can't withdraw alice's request`);
+  }
+
   /* ---------- CSRF, XSS ---------- */
   section("Forged requests and injected scripts");
   {
     const before = Number(q("SELECT COUNT(*) AS n FROM messages").n);
     await act("postMessage", { project_id: pid, body: "csrf" }, { jar: A.jar, page: "/portal", origin: "https://evil.example", withState: true });
     check(Number(q("SELECT COUNT(*) AS n FROM messages").n) === before, "an action posted from another site is refused");
+    await act("withdrawRequest", { id: request }, { jar: A.jar, page: "/portal", origin: "https://evil.example" });
+    await act("acceptRequest", { id: request }, { jar: admin, page: "/studio/requests", origin: "https://evil.example", withState: true });
+    check(requestStatus() === "waiting", "so are answering and withdrawing a project request");
+    await act("withdrawRequest", { id: request }, { jar: A.jar, page: "/portal" });
+    check(requestStatus() === "withdrawn", "which its sender can do from the site itself", requestStatus());
     const payload = `<img src=x onerror=alert(1)><script>alert(2)</script>`;
     await act("postMessage", { project_id: pid, body: payload }, { jar: A.jar, page: "/portal", withState: true });
     await act("updateProfile", { name: payload, company: payload }, { jar: A.jar, page: "/account", withState: true });

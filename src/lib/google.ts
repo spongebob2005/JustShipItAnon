@@ -3,8 +3,8 @@ import crypto from "node:crypto";
 /**
  * "Continue with Google" (OpenID Connect, authorization code flow with PKCE).
  *
- * Google only proves who someone is; it never creates accounts. A Google sign-in is matched to an
- * account the studio already made: by the Google account linked at a previous sign-in, or else by
+ * Google only proves who someone is. A sign-in is matched to an existing account (only the sign-up
+ * pages may create one): by the Google account linked at a previous sign-in, or else by
  * the (Google-verified) email address. See app/api/auth/google/callback.
  *
  * Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (Google Cloud → APIs & Services → Credentials →
@@ -25,14 +25,18 @@ export const GOOGLE_COOKIE_PATH = "/api/auth/google";
 /** What we remember between sending someone to Google and their return (in an httpOnly cookie, 10 minutes). */
 /**
  * `link`: a signed-in user is connecting Google to their account (from Account), not signing in.
- * `signup`: started from the developer sign-up page, after ticking the terms: may create a developer account.
+ * `signup`: started from the developer sign-up page, after ticking the terms: may create an account.
+ * `client`: that account is a client's, not a developer's.
  */
-export type GoogleFlow = { state: string; verifier: string; nonce: string; next: string; link: boolean; signup: boolean };
+export type GoogleFlow = { state: string; verifier: string; nonce: string; next: string; link: boolean; signup: boolean; client: boolean };
+
+/** The page a Google sign-up started from, to go back to when it can't finish. */
+export const signupPage = (f: { client: boolean; next: string }) => (!f.client ? "/signup" : f.next === "/request" ? "/request" : "/signup/client");
 
 const random = () => crypto.randomBytes(32).toString("base64url");
 
-export function startGoogleFlow(redirectUri: string, next: string, link = false, signup = false): { url: string; flow: GoogleFlow } {
-  const flow: GoogleFlow = { state: random(), verifier: random(), nonce: random(), next, link, signup };
+export function startGoogleFlow(redirectUri: string, next: string, link = false, signup = false, client = false): { url: string; flow: GoogleFlow } {
+  const flow: GoogleFlow = { state: random(), verifier: random(), nonce: random(), next, link, signup, client };
   const params = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID!,
     redirect_uri: redirectUri,
@@ -54,7 +58,7 @@ export function decodeFlow(value: string | undefined): GoogleFlow | null {
   try {
     const f = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
     return typeof f.state === "string" && typeof f.verifier === "string" && typeof f.nonce === "string" && typeof f.next === "string"
-      ? { ...f, link: f.link === true, signup: f.signup === true }
+      ? { ...f, link: f.link === true, signup: f.signup === true, client: f.client === true }
       : null;
   } catch {
     return null;

@@ -11,11 +11,16 @@ import { Logo } from "./ui";
 /** Counts shown next to nav items: what's waiting on this person. One small COUNT query. */
 async function navFor(user: User, area: Area): Promise<NavItem[]> {
   if (area === "studio") {
+    const requests = await get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM project_requests WHERE developer_id = ? AND status = 'waiting' AND expires_at > ?", user.id, Date.now(),
+    );
     return [
       { href: "/studio", label: "Overview", exact: true },
       { href: "/studio/projects/new", label: "New project" },
+      { href: "/studio/requests", label: "Requests", count: requests?.n ?? 0, countLabel: "waiting for your answer" },
       { href: "/studio/clients", label: "Clients" },
       { href: "/studio/invoices", label: "Invoices" },
+      { href: "/studio/profile", label: "Profile" },
       { href: "/account", label: "Account", wideOnly: true },
     ];
   }
@@ -34,9 +39,9 @@ async function navFor(user: User, area: Area): Promise<NavItem[]> {
   ];
 }
 
-/** Does this developer also have a client side (someone else's projects)? Then they get a Studio/Portal switch. */
+/** Does this developer also have a client side (someone else's projects, or a request to someone)? Then they get a Studio/Portal switch. */
 async function alsoAClient(user: User) {
-  return Boolean(await get("SELECT 1 AS ok FROM developer_clients WHERE client_id = ? LIMIT 1", user.id));
+  return Boolean(await get("SELECT 1 AS ok WHERE EXISTS (SELECT 1 FROM developer_clients WHERE client_id = ?) OR EXISTS (SELECT 1 FROM project_requests WHERE client_id = ?)", user.id, user.id));
 }
 
 /**

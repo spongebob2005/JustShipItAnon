@@ -3,9 +3,10 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Logo } from "@/components/ui";
 import { site } from "@/content/site";
+import { directoryEnabled } from "@/lib/config";
 import { parseTheme, THEME_COOKIE } from "@/lib/theme";
 
-const nav = [
+const sections = [
   { href: "/#features", label: "Features" },
   { href: "/#how", label: "How it works" },
   { href: "/#portal", label: "Client portal" },
@@ -15,16 +16,18 @@ const nav = [
 ];
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
+  const list = directoryEnabled();
+  const nav = list ? [...sections, { href: "/developers", label: "Developers" }] : sections;
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <>
       <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5 sm:gap-6">
           <Logo />
-          {/* Just above the lg breakpoint there's room for five links on one line, not six. */}
+          {/* Just above the lg breakpoint there's room for five links on one line, not six or seven. */}
           <nav className="hidden items-center gap-4 whitespace-nowrap text-sm font-semibold lg:flex xl:gap-6">
             {nav.map((n) => (
-              <Link key={n.href} href={n.href} className={`hover:text-signal-text ${n.href === "/#portal" ? "hidden xl:inline" : ""}`}>
+              <Link key={n.href} href={n.href} className={`hover:text-signal-text ${n.href === "/#portal" || (list && n.href === "/#how") ? "hidden xl:inline" : ""}`}>
                 {n.label}
               </Link>
             ))}
@@ -65,6 +68,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <div className="grid content-start gap-2 text-sm">
             <p className="label !text-paper/65">Account</p>
             <Link href="/signup" className="hover:text-signal-text">Create a developer account</Link>
+            {list && <Link href="/signup/client" className="hover:text-signal-text">Create a client account</Link>}
             <Link href="/login" className="hover:text-signal-text">Sign in</Link>
             <a href={`mailto:${site.email}`} className="break-all hover:text-signal-text">{site.email}</a>
             <Link href="/privacy" className="hover:text-signal-text">Privacy notice</Link>

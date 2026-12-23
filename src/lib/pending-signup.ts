@@ -2,10 +2,14 @@ import { get, run } from "./db";
 import { hashToken, looksLikeToken, newToken } from "./tokens";
 
 /**
- * A developer sign-up becomes an account only when its emailed link is used. Until then it is a
- * pending row: name, email, password hash and terms acceptance, keyed by the link's hash.
+ * A sign-up becomes an account only when its emailed link is used. Until then it is a pending row:
+ * name, email, password hash, terms acceptance and which kind of account, keyed by the link's hash.
+ * `draft_hash`: a project brief (request_drafts) to send once the account exists.
  */
-export type PendingSignup = { email: string; name: string; password_hash: string; terms_accepted_at: number };
+export type PendingSignup = {
+  email: string; name: string; password_hash: string; terms_accepted_at: number; is_developer: 0 | 1; draft_hash: string | null;
+};
+const COLUMNS = "email, name, password_hash, terms_accepted_at, is_developer, draft_hash";
 
 /** Stores a sign-up and returns the token for its confirmation link. */
 export async function createPendingSignup(p: PendingSignup, ttlMs: number): Promise<string> {
@@ -13,22 +17,17 @@ export async function createPendingSignup(p: PendingSignup, ttlMs: number): Prom
   const now = Date.now();
   await run("DELETE FROM pending_signups WHERE expires_at < ?", now);
   await run(
-    "INSERT INTO pending_signups (token_hash, email, name, password_hash, terms_accepted_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-    hashToken(token), p.email, p.name, p.password_hash, p.terms_accepted_at, now + ttlMs,
+    "INSERT INTO pending_signups (token_hash, email, name, password_hash, terms_accepted_at, is_developer, draft_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    hashToken(token), p.email, p.name, p.password_hash, p.terms_accepted_at, p.is_developer, p.draft_hash, now + ttlMs,
   );
   return token;
-}
-
-export async function pendingSignupIsLive(token: string): Promise<boolean> {
-  if (!looksLikeToken(token)) return false;
-  return Boolean(await get("SELECT 1 AS ok FROM pending_signups WHERE token_hash = ? AND expires_at > ?", hashToken(token), Date.now()));
 }
 
 /** A sign-up's details without using its link up (to check the password first). */
 export async function peekPendingSignup(token: string): Promise<PendingSignup | undefined> {
   if (!looksLikeToken(token)) return undefined;
   return get<PendingSignup>(
-    "SELECT email, name, password_hash, terms_accepted_at FROM pending_signups WHERE token_hash = ? AND expires_at > ?",
+    `SELECT ${COLUMNS} FROM pending_signups WHERE token_hash = ? AND expires_at > ?`,
     hashToken(token), Date.now(),
   );
 }
@@ -38,7 +37,7 @@ export async function takePendingSignup(token: string): Promise<PendingSignup | 
   if (!looksLikeToken(token)) return null;
   const hash = hashToken(token);
   const row = await get<PendingSignup>(
-    "SELECT email, name, password_hash, terms_accepted_at FROM pending_signups WHERE token_hash = ? AND expires_at > ?",
+    `SELECT ${COLUMNS} FROM pending_signups WHERE token_hash = ? AND expires_at > ?`,
     hash, Date.now(),
   );
   if (!row) return null;
