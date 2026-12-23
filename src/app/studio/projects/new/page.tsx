@@ -5,6 +5,7 @@ import { createProject } from "@/app/actions/projects";
 import { ConfirmButton, Submit } from "@/components/forms";
 import { LimitNotice } from "@/components/plan-notice";
 import { Empty, PageHeader, Section } from "@/components/ui";
+import { FIRST_DAY, LAST_DAY } from "@/lib/dates";
 import { requireUser } from "@/lib/auth";
 import { projectStatus } from "@/lib/format";
 import { atLimit, isActive, planOf } from "@/lib/plans";
@@ -84,11 +85,11 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
               </label>
               <label className="field">
                 <span className="label">Start</span>
-                <input name="start_date" type="date" className="input" />
+                <input name="start_date" type="date" min={FIRST_DAY} max={LAST_DAY} className="input" />
               </label>
               <label className="field">
                 <span className="label">Target ship</span>
-                <input name="due_date" type="date" className="input" />
+                <input name="due_date" type="date" min={FIRST_DAY} max={LAST_DAY} className="input" />
               </label>
             </div>
             <label className="field">

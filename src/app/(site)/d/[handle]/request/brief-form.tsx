@@ -3,11 +3,12 @@
 import { useActionState } from "react";
 import { saveBrief } from "@/app/actions/requests";
 import { FormNote, Submit } from "@/components/forms";
+import { LAST_DAY } from "@/lib/dates";
 
 export type BriefFields = { name: string; details: string; budget: string; due_date: string };
 
-/** What the client needs. `start` fills the form in when they reuse an earlier brief. */
-export function BriefForm({ handle, developer, currency, start }: { handle: string; developer: string; currency: string; start?: BriefFields }) {
+/** What the client needs. `start` fills the form in when they reuse an earlier brief; `from` is the first day they can pick. */
+export function BriefForm({ handle, developer, currency, from, start }: { handle: string; developer: string; currency: string; from: string; start?: BriefFields }) {
   const [state, action] = useActionState(saveBrief, undefined);
   const v = (k: keyof BriefFields) => state?.fields?.[k] ?? start?.[k] ?? "";
   return (
@@ -29,7 +30,7 @@ export function BriefForm({ handle, developer, currency, start }: { handle: stri
         </label>
         <label className="field">
           <span className="label">Needed by (optional)</span>
-          <input name="due_date" type="date" defaultValue={v("due_date")} className="input" />
+          <input name="due_date" type="date" min={from} max={LAST_DAY} defaultValue={v("due_date")} className="input" />
         </label>
       </div>
       <p className="text-sm text-ink-2">{developer} will see your name, email and this brief. Nothing is sent until you confirm on the next page.</p>

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { realDate } from "@/lib/dates";
 import { get, run, tx } from "@/lib/db";
 import { canAccessProject, isClientOf, logActivity, ownedProject, ownedProjectOf } from "@/lib/queries";
 import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type FormState, type Invoice, type Milestone, type Project } from "@/lib/types";
@@ -16,7 +17,7 @@ import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid,
 const optDate = z
   .string()
   .trim()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine(realDate)
   .optional()
   .or(z.literal("").transform(() => undefined));
 

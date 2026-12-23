@@ -12,6 +12,7 @@ import {
   updateProject,
 } from "@/app/actions/projects";
 import { saveTemplate } from "@/app/actions/plans";
+import { FIRST_DAY, LAST_DAY } from "@/lib/dates";
 import { atLimit, isActive, planOf } from "@/lib/plans";
 import { ago, day, deliverableStatus, invoiceCode, invoiceStatus, money, paymentLocked, pct, projectCode, projectStatus } from "@/lib/format";
 import { activityOf, clientOptions, deliverablesOf, deliverableTitles, invoicesOf, messagesOf, milestonesOf } from "@/lib/queries";
@@ -232,7 +233,7 @@ async function OverviewTab({
             <form action={addMilestone} className="mt-4 flex flex-wrap gap-2 border-t-2 border-line pt-4">
               <input type="hidden" name="project_id" value={p.id} />
               <input name="title" required maxLength={200} className="input min-w-48 flex-1 text-sm" placeholder="New milestone" aria-label="New milestone" />
-              <input name="due_date" type="date" className="input w-auto text-sm" aria-label="Due date" />
+              <input name="due_date" type="date" min={FIRST_DAY} max={LAST_DAY} className="input w-auto text-sm" aria-label="Due date" />
               <Submit className="btn btn-sm" pendingText="Adding…">Add milestone</Submit>
             </form>
           )}
@@ -507,7 +508,7 @@ function InvoicesTab({ project: p, admin, invoices }: { project: ProjectRow; adm
               </label>
               <label className="field">
                 <span className="text-sm font-semibold">Due date</span>
-                <input name="due_date" type="date" className="input text-sm" />
+                <input name="due_date" type="date" min={FIRST_DAY} max={LAST_DAY} className="input text-sm" />
               </label>
             </div>
             <label className="flex items-center gap-2 text-sm">
@@ -557,11 +558,11 @@ async function AdminSettings({ project: p, developerId }: { project: ProjectRow;
           </label>
           <label className="field">
             <span className="label">Start</span>
-            <input name="start_date" type="date" defaultValue={p.start_date ?? ""} className="input text-sm" />
+            <input name="start_date" type="date" min={FIRST_DAY} max={LAST_DAY} defaultValue={p.start_date ?? ""} className="input text-sm" />
           </label>
           <label className="field">
             <span className="label">Target ship</span>
-            <input name="due_date" type="date" defaultValue={p.due_date ?? ""} className="input text-sm" />
+            <input name="due_date" type="date" min={FIRST_DAY} max={LAST_DAY} defaultValue={p.due_date ?? ""} className="input text-sm" />
           </label>
         </div>
         <label className="field">
