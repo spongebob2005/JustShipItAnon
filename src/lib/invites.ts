@@ -11,7 +11,7 @@ export async function openInvite(token: string): Promise<OpenInvite | undefined>
     `SELECT i.token_hash, i.developer_id, i.email, i.name,
             COALESCE(d.business_name, d.name) AS developer_name, d.contact_email AS developer_email
        FROM invites i JOIN users d ON d.id = i.developer_id
-      WHERE i.token_hash = ? AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > ?`,
+      WHERE i.token_hash = ? AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > ? AND d.suspended_at IS NULL`,
     hashToken(token), Date.now(),
   );
 }

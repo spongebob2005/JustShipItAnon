@@ -47,6 +47,7 @@ export async function sendVerifyLink(user: Person) {
       cta: { label: "Confirm my email", url },
     }),
     secret: url,
+    evenIfSuspended: true,
   });
 }
 
@@ -66,5 +67,6 @@ export async function sendResetLink(user: Person) {
       cta: { label: "Choose a password", url },
     }),
     secret: url,
+    evenIfSuspended: true,
   });
 }

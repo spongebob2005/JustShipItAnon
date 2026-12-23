@@ -51,6 +51,9 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <strong>When you ask a developer for a project:</strong> the brief you write, with any budget and date, and their answer.
         </li>
         <li>
+          <strong>When you report a page or a request:</strong> what you write, your email address, and a copy of what you reported.
+        </li>
+        <li>
           <strong>Your projects:</strong> milestones, deliverables and their reviews, messages, activity and invoices.
         </li>
         <li>
@@ -77,7 +80,10 @@ const sections: { title: string; body: React.ReactNode }[] = [
           business name or name, but never their email. They can switch it off at any time under Studio → Profile.
         </p>
         <p className="mt-3">
-          When you send a project request, that developer, and nobody else, sees your name, email and brief.
+          When you send a project request, that developer sees your name, email and brief. No other user does.
+        </p>
+        <p className="mt-3">
+          Reports are read by us only. We don&apos;t tell the person you reported who sent it.
         </p>
       </>
     ),
@@ -126,7 +132,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <p>
         Account and project data stays while your account is open, so project history and invoices remain available to both
-        sides. A brief you write but don&apos;t send is kept for 24 hours, then deleted in the next daily clean-up. Ask us and we&apos;ll delete your account. Projects you shared with someone else stay visible to them until
+        sides. A brief you write but don&apos;t send is kept for 24 hours, then deleted in the next daily clean-up. Reports are deleted 12 months after we close them. Ask us and we&apos;ll delete your account. Projects you shared with someone else stay visible to them until
         they delete them, because they hold their own records of that work.
       </p>
     ),

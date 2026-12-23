@@ -537,7 +537,7 @@ async function main() {
   const snapshot = () =>
     JSON.stringify([
       requestStatus(),
-      q("SELECT (SELECT COUNT(*) FROM projects) p, (SELECT COUNT(*) FROM developer_clients) c, (SELECT COUNT(*) FROM developer_profiles) d, (SELECT COUNT(*) FROM profile_handles) h"),
+      q("SELECT (SELECT COUNT(*) FROM projects) p, (SELECT COUNT(*) FROM developer_clients) c, (SELECT COUNT(*) FROM developer_profiles) d, (SELECT COUNT(*) FROM profile_handles) h, (SELECT COUNT(*) FROM reports) r"),
       q("SELECT name, status, client_id FROM projects WHERE id = ?", pid),
       q("SELECT status, amount_cents FROM invoices WHERE id = ?", inv),
       q("SELECT (SELECT COUNT(*) FROM invoices) i, (SELECT COUNT(*) FROM deliverables) d, (SELECT COUNT(*) FROM milestones) m, (SELECT COUNT(*) FROM users) u"),
@@ -556,6 +556,7 @@ async function main() {
     ["startTwoStep", {}, true],
     ["acceptRequest", { id: request }, true],
     ["declineRequest", { id: request, note: "no" }, true],
+    ["reportRequest", { id: request, reason: "spam", details: "" }, true],
     ["saveProfile", { handle: "not-a-dev", headline: "Pwned", public: "on", taking: "on" }, true],
   ];
   for (const [who, jar] of [["alice (own project)", A.jar], ["bob", B.jar], ["stranger", undefined]] as const) {

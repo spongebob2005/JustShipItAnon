@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthFrame } from "@/components/auth-frame";
-import { getUser, homeFor } from "@/lib/auth";
+import { site } from "@/content/site";
+import { getUser, homeFor, SUSPENDED_COOKIE } from "@/lib/auth";
 import { googleEnabled } from "@/lib/google";
 import { safeRedirectPath } from "@/lib/security";
 import { GoogleMark } from "@/components/google-mark";
@@ -32,6 +34,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { next: rawNext, error, confirmed, reset, request } = await searchParams;
   const next = safeRedirectPath(rawNext, "");
   const google = googleEnabled();
+  const suspended = error === "suspended" ? (await cookies()).get(SUSPENDED_COOKIE)?.value : undefined;
   const errorText = error ? GOOGLE_ERRORS[error] : undefined;
 
   return (
@@ -40,6 +43,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p role="status" className="mt-6 border-2 border-good bg-card px-3 py-2 text-sm text-good">
           {reset ? "Password changed. Sign in with the new one." : (CONFIRMED[request ?? ""] ?? "Email confirmed. Sign in to carry on.")}
         </p>
+      )}
+      {error === "suspended" && (
+        <div role="alert" className="mt-6 grid gap-2 border-2 border-bad bg-card px-3 py-2 text-sm text-bad [overflow-wrap:anywhere]">
+          <p className="font-semibold">This account is suspended.</p>
+          {suspended && <p>{suspended}</p>}
+          <p>If you think this is a mistake, write to <a href={`mailto:${site.email}`} className="font-semibold underline underline-offset-2">{site.email}</a>.</p>
+        </div>
       )}
       {errorText && (
         <p role="alert" className="mt-6 border-2 border-bad bg-card px-3 py-2 text-sm text-bad">{errorText}</p>

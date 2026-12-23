@@ -71,6 +71,9 @@ export default async function ProfilePage({ params }: Props) {
             )}
           </div>
         </div>
+        <p className="mt-6 text-center text-sm text-muted">
+          <Link href={`/d/${p.handle}/report`} rel="nofollow" className="underline underline-offset-2 hover:text-signal-text">Report this page</Link>
+        </p>
       </div>
     </section>
   );

@@ -50,6 +50,15 @@ export const toProfile = (r: Row): Profile => ({
   public: Boolean(r.public),
 });
 
+/** A page anyone may see (p: developer_profiles, u: users). */
+export const VISIBLE = "p.public = 1 AND p.hidden_at IS NULL AND u.is_developer = 1 AND u.suspended_at IS NULL";
+
+/** Why the site took this developer's page down, or null when it didn't. */
+export async function hiddenReason(userId: number): Promise<string | null> {
+  const row = await get<{ reason: string | null }>("SELECT hidden_reason AS reason FROM developer_profiles WHERE user_id = ? AND hidden_at IS NOT NULL", userId);
+  return row ? (row.reason ?? "It doesn't follow the terms.") : null;
+}
+
 /** The developer's own profile, public or not; null before they've saved one. */
 export async function profileOf(userId: number): Promise<Profile | null> {
   const row = await get<Row>(`SELECT ${PROFILE_COLUMNS} FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?`, userId);
@@ -62,7 +71,7 @@ export const publicProfile = cache(async (handle: string): Promise<{ profile: Pr
   if (handleError(wanted)) return null;
   const row = await get<Row>(
     `SELECT ${PROFILE_COLUMNS} FROM profile_handles h JOIN developer_profiles p ON p.user_id = h.user_id JOIN users u ON u.id = p.user_id
-      WHERE h.handle = ? AND p.public = 1 AND u.is_developer = 1`,
+      WHERE h.handle = ? AND ${VISIBLE}`,
     wanted,
   );
   if (!row) return null;
@@ -72,7 +81,7 @@ export const publicProfile = cache(async (handle: string): Promise<{ profile: Pr
 /** The developer list: public profiles matching `q`, those taking projects first, then the newest. */
 export async function listProfiles(query: PageQuery): Promise<Page<Profile>> {
   const like = likeAny(query.q);
-  const from = `FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE p.public = 1 AND u.is_developer = 1
+  const from = `FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE ${VISIBLE}
     AND (COALESCE(u.business_name, u.name) LIKE ? ESCAPE '\\' OR p.headline LIKE ? ESCAPE '\\' OR p.skills LIKE ? ESCAPE '\\')`;
   const [rows, count] = await Promise.all([
     all<Row>(`SELECT ${PROFILE_COLUMNS} ${from} ORDER BY p.taking DESC, p.public_since DESC, p.user_id DESC LIMIT ? OFFSET ?`, like, like, like, query.limit, query.offset),

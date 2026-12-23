@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { withdrawRequest } from "@/app/actions/requests";
+import { discardDraft, withdrawRequest } from "@/app/actions/requests";
 import { nowAndNext, ShipmentTrack } from "@/components/shipment-track";
 import { ConfirmButton } from "@/components/forms";
 import { Badge, Progress } from "@/components/ui";
@@ -49,10 +49,11 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
         <p role="status" className="border-2 border-good bg-card px-4 py-3 text-sm font-semibold">Request sent. We&apos;ll email you when they answer.</p>
       )}
       {draft && (
-        <p role="status" className="border-2 border-signal bg-signal/10 px-4 py-3 text-sm font-semibold [overflow-wrap:anywhere]">
-          Your request to {draft.developer_name} isn&apos;t sent yet.{" "}
+        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-2 border-signal bg-signal/10 px-4 py-3 text-sm font-semibold [overflow-wrap:anywhere]">
+          <p>Your request to {draft.developer_name} isn&apos;t sent yet.</p>
           <Link href="/request" className="underline underline-offset-2 hover:text-signal-text">Check it and send</Link>
-        </p>
+          <form action={discardDraft}><button className="underline underline-offset-2 hover:text-signal-text">Discard</button></form>
+        </div>
       )}
 
       {waiting > 0 && (

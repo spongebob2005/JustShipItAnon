@@ -51,7 +51,7 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 | **Home page** | `/` | For freelance developers: what the portal does, how getting paid works, and a sign-up button |
 | **Sign-up** | `/signup` | Email and password (confirmed by an emailed link before the account exists), or "Continue with Google" |
 | **Client sign-up** | `/signup/client` | The same for clients. They can also sign up while sending a project request |
-| **Developer pages** | `/d/<handle>` | A developer's public page (off until they switch it on): headline, skills, past work, starting price, and a **Request a project** button |
+| **Developer pages** | `/d/<handle>` | A developer's public page (off until they switch it on): headline, skills, past work, starting price, a **Request a project** button and a **Report this page** link |
 | **Requests** | `/studio/requests` | Accepting a request makes its sender a client and its brief a project. Unanswered ones close after 14 days |
 | **Developer list** | `/developers` | A searchable list of public pages. A 404 unless `DIRECTORY_ENABLED=1` |
 | **Studio** | `/studio` | A developer's own projects, clients, invites and invoices. Developers never see each other's work |
@@ -114,7 +114,7 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `BREVO_KEY_EXPIRES` | optional | The key's expiry date (`YYYY-MM-DD`). From a month before, `OPERATOR_EMAIL` gets a weekly reminder |
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | email | A Gmail account to send from, with an app password (needs 2-Step Verification). Used instead of Brevo when both are set |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email | Sends through Resend instead (needs a verified domain). Used instead of the others when set |
-| `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key or a day close to Brevo's email limit; never anything about a developer's clients |
+| `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key a day close to Brevo's email limit, or a reported page or request; otherwise never anything about a developer's clients |
 | `DIRECTORY_ENABLED` | optional | `1` shows the public developer list at `/developers` |
 | `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRO_PRODUCT_ID` | paid plans | Sell the Pro plan through Dodo Payments. Plans stay off until all three are set and, in production, `DODO_PAYMENTS_ENVIRONMENT=live_mode`. The Dodo product's price must match `PRO_PRICE` in `src/lib/plans.ts` |
 | `PLANS_ALLOW_TEST_MODE` | staging only | `1` runs plans against Dodo's test mode. Never on the real site: test cards would buy Pro |
@@ -148,6 +148,7 @@ Three ways to send. Without one, nothing leaves the server: `npm run dev` prints
 | Invite sent | The invite link | |
 | Project request sent | | The brief; replies go to the client |
 | Request accepted, declined or unanswered for 14 days | The answer | |
+| Page taken down, account suspended, or either restored | The reason, if it's theirs | The reason, if it's theirs |
 | Deliverable shipped | "Ready for review" | |
 | Client approves or requests changes | | Their decision and note |
 | New message | Yes, if the developer wrote it | Yes, if the client wrote it |
@@ -215,7 +216,7 @@ A database from the earlier single-studio version upgrades itself on the first s
 | `npm run security:check` | Checks the security policy, then a running app's headers, CSP nonces and sign-in redirects. Defaults to `http://localhost:3000`; pass a URL to check a deployment, or `--offline`. Exits non-zero on any failure |
 | `npm run security:attack` | Builds the app, starts it on a throwaway database with a stand-in for Google, and tries to break in: one developer reaching another's projects, clients and invoices by any id, client-only and developer-only actions from the wrong side, invite and sign-up abuse, names that pass for the site, forged requests, script injection, password-guess bursts, two-step codes. Never touches your data, a deployed site or Google. Exits non-zero on any failure |
 | `npm run plans:check` | Builds the app and runs Free and Pro end to end on a throwaway database with a stand-in for Dodo: the project limit under parallel requests, upgrading, forged and late webhooks, Pro features, reminders, and Pro ending. Then checks nothing about plans shows while they're off |
-| `npm run requests:check` | Builds the app and runs developer pages, project requests and client sign-up end to end on a throwaway database: who can see and answer what, parallel accepts and sends, the Free limit, expiry, the developer list on and off, and the daily email warning |
+| `npm run requests:check` | Builds the app and runs developer pages, project requests and client sign-up end to end on a throwaway database: who can see and answer what, parallel accepts and sends, the Free limit, expiry, the developer list on and off, reports, hidden pages, suspended accounts and the daily email warning |
 | `npm run stress` | Builds the app, seeds 5 developers with 30 clients on a throwaway database, and measures pages and actions under rising load, floods the sign-in, message and sign-up forms, sends oversized requests and watches memory |
 | `npm run upgrade:check` | Upgrades made-up databases from the studio version and from before developer pages, and checks every row survives, once |
 
@@ -257,6 +258,7 @@ src/
     ├── queries.ts               reads, paging and per-developer, per-client access checks
     ├── invites.ts  tokens.ts    invite links and single-use tokens
     ├── profiles.ts requests.ts developer pages and project requests
+    ├── reports.ts notices.ts   reports, and emails about hidden or suspended accounts
     ├── notify.ts                who gets emailed for each event
     └── email.ts                 email template, Brevo / Gmail / Resend senders
 scripts/                         security-check, security-attack, plans-check, requests-check, stress-test, upgrade-check
@@ -282,6 +284,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 - Every server action re-checks who's signed in and whether they own the data. Another developer's project, milestone, deliverable or invoice returns 404, whatever id is tried.
 - Invites work once, for 7 days, and only for the invited email. A developer can't set or reset a client's password.
 - A project request is seen only by its sender and its developer, and is accepted once, however many clicks race. A hidden developer page looks the same as one that doesn't exist, and an old handle is never given to someone else.
+- Anyone can report a developer page, and a developer can report a request sent to them. A report never hides anything by itself. A page that's been taken down can't be brought back by its owner, and a suspended account can't sign in by any route, while its clients keep their projects and invoices.
 - A developer's invoice details change only with their current password, and their sign-in email is told. A new contact email is used only after its inbox confirms it.
 - Names can't pass for the site: "JustShipIt Anon", lookalike letters from other scripts, digits and symbols for letters, and accents are all refused, so an email or invoice can't pretend to come from JustShipItAnon.
 
@@ -296,7 +299,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 
 - 8 failed sign-ins per account (or 30 per IP) lock out for 15 minutes, and so do 8 wrong "current password" guesses.
 - Browsers you've signed in from before keep their own failed-sign-in count, so someone guessing your password elsewhere can't lock you out.
-- Sign-ups: 5 per IP and 3 per email address an hour. Invites: 30 a day per developer and 3 a day per address. Password resets and confirmation links are capped too, so no form can be used to flood an inbox. Project requests: 5 a day per client and 3 a month to the same developer; unsent briefs are capped per IP. Project messages are capped, and so are the emails they trigger.
+- Sign-ups: 5 per IP and 3 per email address an hour. Invites: 30 a day per developer and 3 a day per address. Password resets and confirmation links are capped too, so no form can be used to flood an inbox. Project requests: 5 a day per client and 3 a month to the same developer; unsent briefs are capped per IP. Reports: 5 an hour per IP, one open report per person and page, and at most 10 emails about them a day. Project messages are capped, and so are the emails they trigger.
 - Per-IP limits need `TRUSTED_PROXY_HOPS`; the rest always apply. Counters are kept in the database (keys hashed), so they hold across every server instance on serverless hosts.
 
 **Data**

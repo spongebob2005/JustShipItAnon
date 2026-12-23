@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { brevoAccount, emailFrom, emailMode, gmailAccount } from "./config";
-import { run } from "./db";
+import { get, run } from "./db";
 import { volumeWarningDue } from "./email-volume";
 import { mentionsPlatform, plainName } from "./names";
 
@@ -14,6 +14,8 @@ export type EmailMessage = {
   text: string;
   html: string;
   secret?: string;
+  /** Send it even to a suspended account. Everything else stops while one is suspended. */
+  evenIfSuspended?: boolean;
   /** Who replies go to (the other person on the project). Without it, replies go to the platform's sender. */
   replyTo?: { email: string; name: string };
   /** Shown as "<fromName> via JustShipItAnon"; the address stays the platform's verified sender. */
@@ -87,6 +89,7 @@ ${cta ? `<p style="margin:22px 0 4px"><a href="${esc(cta.url)}" style="display:i
 
 /** Sends now (or records it in the outbox when no provider is configured). Never throws. */
 export async function sendEmail(msg: EmailMessage): Promise<void> {
+  if (!msg.evenIfSuspended && (await get("SELECT 1 AS ok FROM users WHERE email = ? AND suspended_at IS NOT NULL", msg.to).catch(() => undefined))) return;
   // Outbox mode delivers nothing (local runs and tests), so there the stored copy is the only copy.
   const kept = (body: string, status: string) => (msg.secret && status !== "logged" ? body.split(msg.secret).join("[link removed]") : body);
   const record = (status: "sent" | "logged" | "failed", error: string | null = null) =>

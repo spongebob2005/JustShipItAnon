@@ -113,6 +113,28 @@ async function main() {
   r.close();
 
   await fromStageOne();
+  await fromBeforeReports();
+}
+
+/** A database from just before reports, with a developer whose page is public. */
+async function fromBeforeReports() {
+  console.log("\n\x1b[1mUpgrade to reports\x1b[0m");
+  const old = new DatabaseSync(DB_PATH, { timeout: 5000 });
+  old.exec("DROP TABLE reports; DROP TABLE account_notices;");
+  for (const c of ["hidden_at", "hidden_reason"]) old.exec(`ALTER TABLE developer_profiles DROP COLUMN ${c}`);
+  for (const c of ["suspended_at", "suspended_reason"]) old.exec(`ALTER TABLE users DROP COLUMN ${c}`);
+  old.prepare("INSERT INTO profile_handles VALUES ('owner', 1, ?)").run(Date.now());
+  old.prepare("INSERT INTO developer_profiles (user_id, handle, headline, public, public_since, updated_at) VALUES (1, 'owner', 'Still here', 1, ?, ?)").run(Date.now(), Date.now());
+  const users = Number((old.prepare("SELECT COUNT(*) n FROM users").get() as { n: number }).n);
+  old.close();
+  await start();
+  await start();
+  const { publicProfile } = await import("../src/lib/profiles");
+  const found = await publicProfile("owner");
+  check(Boolean(found && "profile" in found && found.profile.headline === "Still here"), "a public page stays public", JSON.stringify(found));
+  const now = new DatabaseSync(DB_PATH, { readOnly: true, timeout: 5000 });
+  check(Number((now.prepare("SELECT COUNT(*) n FROM users WHERE suspended_at IS NULL").get() as { n: number }).n) === users, "every account is kept, and none is suspended");
+  now.close();
 }
 
 /** A database from just before developer pages and requests, with a sign-up still waiting for its email link. */
