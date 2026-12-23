@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { brevoAccount, emailFrom, emailMode, gmailAccount } from "./config";
 import { run } from "./db";
+import { volumeWarningDue } from "./email-volume";
 import { mentionsPlatform, plainName } from "./names";
 
 /**
@@ -112,6 +113,12 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
     return;
   }
   await record("sent");
+  if (emailMode() === "brevo") await warnAboutVolume().catch((e) => console.error("[email] volume check failed:", e instanceof Error ? e.message : e));
+}
+
+/** Imported when needed: notify.ts itself sends through this file. */
+async function warnAboutVolume() {
+  if (await volumeWarningDue()) await (await import("./notify")).notifyEmailVolume();
 }
 
 async function sendWithResend(msg: EmailMessage) {

@@ -607,6 +607,39 @@ async function main() {
   check((one1.text.match(/href="\/d\/l-/g) ?? []).length === 20 && order(two.seen) === "Older Olive,Booked Bruno" && /of 22/.test(two.seen), "it shows 20 a page, and page 2 has the rest", order(two.seen));
   check(far.status === 200 && far.seen.includes("There's no page 99"), "a page past the end says so");
 
+  /* ================================================================ */
+  section("Email volume");
+  await stopServer();
+  // Emails through a stand-in for Brevo, sent by the same code the site uses.
+  let delivered = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith("https://api.brevo.com/")) return realFetch(url, init);
+    delivered++;
+    return new Response("{}", { status: 201 });
+  };
+  Object.assign(process.env, { BREVO_API_KEY: "k", BREVO_SENDER: "site@requests.test", OPERATOR_EMAIL: "operator@requests.test" });
+  const { EMAIL_WARN_AT, volumeWarningDue } = await import("../src/lib/email-volume");
+  const { sendEmail } = await import("../src/lib/email");
+  const fill = (count: number, status: string, age: number) => {
+    exec("DELETE FROM emails");
+    exec("DELETE FROM rate_limits");
+    for (let i = 0; i < count; i++) exec("INSERT INTO emails (to_email, subject, body_text, body_html, status, created_at) VALUES ('x@requests.test', 's', '', '', ?, ?)", status, Date.now() - age);
+  };
+  fill(EMAIL_WARN_AT - 1, "sent", 1000);
+  check(EMAIL_WARN_AT === 200 && !(await volumeWarningDue()), "199 emails in a day is no reason to warn");
+  exec("UPDATE emails SET created_at = created_at - 1");
+  await sendEmail({ to: "y@requests.test", subject: "The 200th", text: "t", html: "<p>t</p>" });
+  check(delivered === 2 && mails("operator@requests.test") === 1 && /300/.test(lastMail("operator@requests.test")), "the 200th tells the operator, with the limit", `${delivered} ${mails("operator@requests.test")}`);
+  await Promise.all([1, 2, 3].map((k) => sendEmail({ to: "y@requests.test", subject: `More ${k}`, text: "t", html: "<p>t</p>" })));
+  check(mails("operator@requests.test") === 1 && !(await volumeWarningDue()), "once a day at most", mails("operator@requests.test"));
+  check(await volumeWarningDue(Date.now() + DAY + 1000) === false, "and not the next day if it was quiet since");
+  for (const [what, status, age] of [["old", "sent", 25 * 60 * 60_000], ["failed", "failed", 0], ["undelivered", "logged", 0]] as const) {
+    fill(EMAIL_WARN_AT, status, age);
+    check(!(await volumeWarningDue()), `${what} emails don't count`);
+  }
+  globalThis.fetch = realFetch;
+
   await stopServer();
   db.close();
 }

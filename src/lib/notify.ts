@@ -4,6 +4,7 @@
  *
  * Each project's emails go between its client and its developer.
  */
+import { EMAIL_DAILY_LIMIT, EMAIL_WARN_AT } from "./email-volume";
 import { appUrl } from "./config";
 import { get } from "./db";
 import { queueEmails, renderEmail, sendEmail, type EmailMessage } from "./email";
@@ -305,6 +306,22 @@ export async function notifyDoubleSubscription(userId: number, subscriptionId: s
   }
 }
 
+/** The site is close to the most emails its free plan sends in a day (see email-volume.ts). */
+export async function notifyEmailVolume() {
+  for (const to of operatorRecipients()) {
+    await sendEmail(
+      renderEmail({
+        to,
+        subject: "The site is close to its daily email limit",
+        heading: "Close to the daily email limit",
+        paragraphs: [
+          `More than ${EMAIL_WARN_AT} emails went out in the last 24 hours. Brevo's free plan stops at ${EMAIL_DAILY_LIMIT} a day.`,
+          "Beyond that, nothing arrives until the next day, sign-up and password links included. Signing up with Google still works. If this keeps happening, it's time for a bigger Brevo plan.",
+        ],
+      }),
+    );
+  }
+}
 
 /** Weekly while the Brevo API key is close to its expiry date (see the brevo-keepalive schedule). */
 export async function notifyBrevoKeyExpiring(daysLeft: number, expires: Date) {
