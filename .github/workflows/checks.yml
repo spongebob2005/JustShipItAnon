@@ -50,5 +50,8 @@ jobs:
       - name: Free and Pro plans
         run: npx tsx scripts/plans-check.ts
 
-      - name: Upgrade from the studio version keeps every row
+      - name: Developer pages, project requests and client sign-up
+        run: npx tsx scripts/requests-check.ts
+
+      - name: Upgrades from earlier versions keep every row
         run: npm run upgrade:check

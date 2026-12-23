@@ -217,7 +217,7 @@ A database from the earlier single-studio version upgrades itself on the first s
 | `npm run plans:check` | Builds the app and runs Free and Pro end to end on a throwaway database with a stand-in for Dodo: the project limit under parallel requests, upgrading, forged and late webhooks, Pro features, reminders, and Pro ending. Then checks nothing about plans shows while they're off |
 | `npm run requests:check` | Builds the app and runs developer pages, project requests and client sign-up end to end on a throwaway database: who can see and answer what, parallel accepts and sends, the Free limit, expiry, the developer list on and off, and the daily email warning |
 | `npm run stress` | Builds the app, seeds 5 developers with 30 clients on a throwaway database, and measures pages and actions under rising load, floods the sign-in, message and sign-up forms, sends oversized requests and watches memory |
-| `npm run upgrade:check` | Upgrades a made-up database from the studio version and checks every row survives, once |
+| `npm run upgrade:check` | Upgrades made-up databases from the studio version and from before developer pages, and checks every row survives, once |
 
 Every push to `main` and every pull request runs `.github/workflows/checks.yml` on GitHub: `npm audit` of the shipped packages, lint, the type check, `security:attack`, `plans:check`, `requests:check` and `upgrade:check`. None of them needs a secret. Vercel's **Deployment Checks** (Settings → Build and Deployment) require the `checks` job for production, so a push that fails it is built but never goes live; the previous deployment keeps serving. **Force Promote** on the deployment page overrides that. Renaming the job means selecting it again there.
 
