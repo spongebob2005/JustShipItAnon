@@ -279,6 +279,42 @@ CREATE TABLE IF NOT EXISTS profile_handles (
   created_at INTEGER NOT NULL
 );
 
+-- A project brief written on a developer's page, kept for a day until its writer has an account and
+-- sends it. Found by a random token in their cookie (hash only here), or by user_id once they have one.
+CREATE TABLE IF NOT EXISTS request_drafts (
+  token_hash TEXT PRIMARY KEY,
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  details TEXT NOT NULL,
+  budget_cents INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_request_drafts_user ON request_drafts(user_id);
+CREATE INDEX IF NOT EXISTS idx_request_drafts_expires ON request_drafts(expires_at);
+
+-- A client's request to one developer: waiting, accepted, declined, withdrawn or expired.
+CREATE TABLE IF NOT EXISTS project_requests (
+  id INTEGER PRIMARY KEY,
+  client_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  developer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  details TEXT NOT NULL,
+  budget_cents INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  note TEXT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  expires_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_waiting_request ON project_requests(client_id) WHERE status = 'waiting';
+CREATE INDEX IF NOT EXISTS idx_project_requests_developer ON project_requests(developer_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_project_requests_client ON project_requests(client_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_project_requests_project ON project_requests(project_id);
+
 -- One-off facts about this install, such as when paid plans first went live.
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,

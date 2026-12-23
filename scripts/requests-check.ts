@@ -70,13 +70,17 @@ class Jar {
 }
 const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}`;
 type Reply = { status: number; text: string; redirect: string; error: string; message: string };
+/** The page each form is on. Next forwards an action posted elsewhere, and drops any cookie it sets. */
+const FORM_PAGE: Record<string, string> = {
+  saveBrief: "/d/asha/request", sendDraft: "/request", saveProfile: "/studio/profile", login: "/login", signUp: "/signup", confirmEmail: "/verify",
+};
 /** Calls a (prevState, formData) server action as the browser does; `plain` for (formData) actions. */
 async function act(name: string, fields: Record<string, string | number>, jar = new Jar(), o: { ip?: string; plain?: boolean } = {}): Promise<Reply> {
   if (!ACTION[name]) return { status: 0, text: "", redirect: "", error: `no action called ${name}`, message: "" };
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(`_1_${k}`, String(v));
   fd.append("0", JSON.stringify(o.plain ? ["$K1"] : [{}, "$K1"]));
-  const res = await fetch(`${BASE}/login`, {
+  const res = await fetch(BASE + (FORM_PAGE[name] ?? "/login"), {
     method: "POST", redirect: "manual", body: fd,
     headers: { "Next-Action": ACTION[name], Accept: "text/x-component", Origin: BASE, Cookie: jar.header(), "x-forwarded-for": o.ip ?? randomIp() },
   });
@@ -84,9 +88,11 @@ async function act(name: string, fields: Record<string, string | number>, jar = 
   const text = await res.text();
   const str = (key: string) => {
     const m = text.match(new RegExp(`"${key}":"((?:[^"\\\\]|\\\\.)*)"`));
-    return m ? (JSON.parse(`"${m[1]}"`) as string) : "";
+    return m && m[1] !== "$undefined" ? (JSON.parse(`"${m[1]}"`) as string) : "";
   };
-  return { status: res.status, text, redirect: (res.headers.get("x-action-redirect") ?? "").split(";")[0], error: str("error"), message: str("message") };
+  const redirect = (res.headers.get("x-action-redirect") ?? "").split(";")[0];
+  // After a redirect the reply is the next page, whose own data may mention "error".
+  return { status: res.status, text, redirect, error: redirect ? "" : str("error"), message: redirect ? "" : str("message") };
 }
 async function page(p: string, jar = new Jar()) {
   const res = await fetch(BASE + p, { redirect: "manual", headers: { Cookie: jar.header() } });
@@ -226,9 +232,124 @@ async function main() {
   await save(asha, { handle: "asha" });
   const race = await Promise.all([save(ben, { handle: "same-one" }), save(user("Cy Dev", true), { handle: "same-one" })]);
   check(race.filter((x) => x.message).length === 1 && race.filter((x) => /taken/i.test(x.error)).length === 1, "two developers can't get the same handle at once", race.map((x) => x.error || "saved").join(" | "));
+  const hoarder = user("Hoarder Dev", true);
+  await Promise.all(Array.from({ length: 40 }, (_, i) => save(hoarder, { handle: `hoard-${i}` })));
+  const held = Number((db.prepare("SELECT COUNT(*) n FROM profile_handles WHERE user_id = ?").get(hoarder.id) as { n: number }).n);
+  check(held > 0 && held <= 4, "40 first saves at once can't reserve more than a handle and its 3 changes", held);
   r = await save(plainClient, { handle: "client-one" });
   check(Boolean(ACTION.saveProfile) && !r.message && (await page("/d/client-one")).status === 404, "a client account has no profile");
   check((await page("/studio/profile", asha.jar)).seen.includes("it will appear in the developer list when that opens"), "the switch says what it makes public");
+
+  /* ================================================================ */
+  section("Sending a request");
+  const one = <T = Record<string, string | number | null>>(sql: string, ...p: (string | number)[]) => db.prepare(sql).get(...p) as T;
+  const n = (sql: string, ...p: (string | number)[]) => Number(one<{ n: number } | undefined>(sql, ...p)?.n ?? 0);
+  const exec = (sql: string, ...p: (string | number | null)[]) => db.prepare(sql).run(...p);
+  /** Emails go out just after the reply: waits for `count()` to reach `expected`, then a moment more so an extra one would show. */
+  const settled = async (count: () => number, expected: number) => {
+    for (let i = 0; i < 200 && count() < expected; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
+    return count();
+  };
+  const mails = (to: string, like = "%") => n("SELECT COUNT(*) n FROM emails WHERE to_email = ? AND subject LIKE ?", to, like);
+  const lastMail = (to: string) => String(one("SELECT body_text t FROM emails WHERE to_email = ? ORDER BY id DESC LIMIT 1", to)?.t ?? "");
+  const waiting = (who: { id: number }) => n("SELECT COUNT(*) n FROM project_requests WHERE client_id = ? AND status = 'waiting'", who.id);
+  const BRIEF = { handle: "asha", name: "Booking site", details: "A small site where my salon's customers can book a slot.", budget: "$2,000", due_date: "2027-03-01" };
+  const brief = (jar: Jar, over: Record<string, string> = {}, ip?: string) => act("saveBrief", { ...BRIEF, ...over }, jar, { ip });
+  const send = (jar: Jar) => act("sendDraft", {}, jar);
+  /** A brief and Send in one go, for a client who is signed in. */
+  const ask = async (who: Who, over: Record<string, string> = {}) => ((r) => (r.redirect ? send(who.jar) : r))(await brief(who.jar, over));
+  let devs = 0;
+  /** A developer with a public profile. */
+  const publicDev = async () => {
+    const d = user(`Dev ${++devs}`, true);
+    const handle = `dev-n${devs}`;
+    const saved = await save(d, { handle });
+    if (!saved.message) check(false, `test developer ${handle} is ready`, saved.error);
+    return { ...d, handle };
+  };
+
+  const form = await page("/d/asha/request");
+  check(form.status === 200 && form.seen.includes("Rao Studio will see your name, email and this brief."), "the form says who sees what", form.status);
+  for (const [what, over] of Object.entries({
+    "a name of 1 character": { name: "x" }, "a name of 161": { name: "x".repeat(161) }, "a brief of 19 characters": { details: "x".repeat(19) },
+    "a brief of 4001": { details: "x".repeat(4001) }, "a date that isn't one": { due_date: "2027-13-45" }, "a budget in words": { budget: "loads" }, "an unknown developer": { handle: "nobody-here" },
+  } as Record<string, Record<string, string>>)) {
+    r = await brief(new Jar(), over);
+    check(Boolean(r.error) && !r.error.startsWith("no action") && !r.redirect, `${what} is refused`, r.error);
+  }
+  await save(asha, { handle: "asha", taking: "" });
+  check(Boolean((r = await brief(new Jar())).error) && !r.redirect, "so is a developer who isn't taking projects", r.redirect);
+  check((await page("/d/asha/request")).location === "/d/asha", "whose form goes back to the profile");
+  await save(asha, { handle: "asha" });
+
+  const cleo = user("Cleo Client", false);
+  r = await brief(cleo.jar);
+  check(r.redirect === "/request", "a good brief moves on", r.error || r.redirect);
+  const review = await page("/request", cleo.jar);
+  check(review.seen.includes("Booking site") && review.seen.includes("Rao Studio") && waiting(cleo) === 0, "it's shown once more before anything is sent", review.seen.slice(0, 200));
+  const burst = await Promise.all(Array.from({ length: 6 }, () => send(cleo.jar)));
+  check(waiting(cleo) === 1 && burst.some((x) => x.redirect === "/portal?request=sent"), "6 Sends at once make one request", `${waiting(cleo)} ${burst.map((x) => x.redirect || x.error)}`);
+  const sent = one("SELECT * FROM project_requests WHERE client_id = ?", cleo.id);
+  check(sent?.name === "Booking site" && sent?.budget_cents === 200000 && sent?.due_date === "2027-03-01" && sent?.developer_id === asha.id, "with the brief's details", JSON.stringify(sent));
+  check(n("SELECT COUNT(*) n FROM request_drafts WHERE developer_id = ?", asha.id) === 0, "and the draft is gone");
+  check((await settled(() => mails(asha.email, "%request%"), 1)) === 1 && lastMail(asha.email).includes(cleo.email) && lastMail(asha.email).includes("/studio/requests"), "the developer gets one email with the client's address and a link", mails(asha.email));
+  r = await ask(cleo);
+  check(/already have a request waiting/.test(r.error) && waiting(cleo) === 1, "a second one has to wait for the first", r.error);
+  check((await page("/request", cleo.jar)).seen.includes("Booking site"), "and its text is kept");
+  const twin = new Jar(cleo.jar.c.jsia_session);
+  exec("UPDATE project_requests SET status = 'withdrawn' WHERE client_id = ?", cleo.id);
+  await brief(twin);
+  await Promise.all([send(cleo.jar), send(twin)]);
+  check(waiting(cleo) === 1, "two different briefs sent at once make one request", waiting(cleo));
+
+  const dora = user("Dora Client", false);
+  await brief(dora.jar);
+  await save(asha, { handle: "asha", public: "" });
+  r = await send(dora.jar);
+  check(/isn't taking/.test(r.error) && waiting(dora) === 0 && (await page("/request", dora.jar)).seen.includes("Booking site"), "if the profile closes first, nothing is sent and the text is kept", r.error);
+  await save(asha, { handle: "asha" });
+  r = await ask(asha);
+  check(/yourself/.test(r.error), "nobody can ask themselves", r.error);
+
+  const eager = user("Eager Client", false);
+  const many = [];
+  for (let i = 0; i < 6; i++) many.push(await publicDev());
+  const tries: Reply[] = [];
+  for (const d of many) {
+    tries.push(await ask(eager, { handle: d.handle }));
+    exec("UPDATE project_requests SET status = 'withdrawn' WHERE client_id = ?", eager.id);
+  }
+  check(tries.slice(0, 5).every((x) => !x.error) && /5 requests/.test(tries[5].error), "a 6th request in a day is refused", tries.map((x) => x.error || "sent").join(" | "));
+  const stuck = user("Stuck Client", false);
+  const pair: Reply[] = [];
+  for (let i = 0; i < 4; i++) {
+    pair.push(await ask(stuck, { handle: many[0].handle }));
+    exec("UPDATE project_requests SET status = 'withdrawn' WHERE client_id = ?", stuck.id);
+  }
+  check(pair.slice(0, 3).every((x) => !x.error) && /3 times/.test(pair[3].error), "so is a 4th to the same developer", pair.map((x) => x.error || "sent").join(" | "));
+  const famous = await publicDev();
+  for (let i = 0; i < 21; i++) await ask(user(`Fan ${i}`, false), { handle: famous.handle });
+  check(n("SELECT COUNT(*) n FROM project_requests WHERE developer_id = ?", famous.id) === 21 && (await settled(() => mails(famous.email), 20)) === 20, "21 requests in a day all arrive, with 20 emails", mails(famous.email));
+
+  const flood: Reply[] = [];
+  for (let i = 0; i < 11; i++) flood.push(await brief(new Jar(), {}, "10.9.9.9"));
+  check(flood.slice(0, 10).every((x) => x.redirect) && /Too many/.test(flood[10].error), "an 11th brief from one address in an hour is refused", flood[10].error);
+  const stranger = new Jar();
+  stranger.c.jsia_draft = "x".repeat(43);
+  check(![await page("/request"), await page("/request", stranger)].some((x) => x.seen.includes("Booking site") || x.status >= 500), "without its token, a draft can't be read");
+  const old = new Jar();
+  await brief(old);
+  check((await page("/request", old)).seen.includes("Booking site"), "a visitor sees their own draft");
+  exec("UPDATE request_drafts SET expires_at = ?", Date.now() - 1);
+  check(!(await page("/request", old)).seen.includes("Booking site"), "until it expires");
+  await brief(new Jar());
+  check(n("SELECT COUNT(*) n FROM request_drafts") === 1, "expired drafts are deleted", n("SELECT COUNT(*) n FROM request_drafts"));
+  const unsure = user("Unsure Client", false);
+  exec("UPDATE users SET email_verified_at = NULL WHERE id = ?", unsure.id);
+  await brief(unsure.jar);
+  r = await send(unsure.jar);
+  check(r.redirect === "/verify" && waiting(unsure) === 0, "an unconfirmed email address sends nothing", r.redirect || r.error);
 
   await stopServer();
   db.close();

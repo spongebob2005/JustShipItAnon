@@ -3,13 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { handleError, MAX_LINKS, MAX_SKILLS, profileOf, storeProfile } from "@/lib/profiles";
-import { consume, type Limit, waitMessage } from "@/lib/rate-limit";
+import { handleError, MAX_LINKS, MAX_SKILLS, storeProfile } from "@/lib/profiles";
 import { isHttpsUrl } from "@/lib/security";
 import type { FormState } from "@/lib/types";
-
-/** Each change leaves the old handle reserved, so this also stops one account collecting names. */
-const HANDLE_CHANGES: Limit = { limit: 3, windowMs: 30 * 86_400_000 };
 
 const text = (max: number, what: string) => z.string().trim().max(max, `${what} is too long (${max} characters at most).`);
 const Input = z.object({
@@ -57,17 +53,11 @@ export async function saveProfile(_: FormState, formData: FormData): Promise<For
   }
   if (links.length > MAX_LINKS) return fail(`Add ${MAX_LINKS} links at most.`);
 
-  const before = await profileOf(dev.id);
-  if (before?.handle && before.handle !== handle) {
-    if (!handle) return fail("Keep a handle: people may already have your link. Switch the profile off to hide it.");
-    const wait = await consume([[`handle:${dev.id}`, HANDLE_CHANGES]]);
-    if (wait) return fail(wait > 86_400 ? `Too many handle changes. Try again in ${Math.ceil(wait / 86_400)} days.` : waitMessage(wait));
-  }
-  const saved = await storeProfile(dev.id, {
+  const problem = await storeProfile(dev.id, {
     handle, headline: d.headline, about: d.about || null, skills: d.skills, from_cents: d.from_price, links,
     taking: formData.get("taking") === "on", public: isPublic,
   });
-  if (!saved) return fail("That handle is taken. Choose another.");
+  if (problem) return fail(problem);
   revalidatePath("/studio/profile");
   return { ok: true, message: isPublic ? "Saved. Your profile is public." : "Saved. Only you can see it until you make it public." };
 }

@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { get, run, tx } from "./db";
 import { mentionsPlatform } from "./names";
+import { consume, type Limit } from "./rate-limit";
 
 /** A developer's public page, /d/<handle>. `name` is the business name, or else the account's name. */
 export type Profile = {
@@ -67,14 +68,22 @@ export const publicProfile = cache(async (handle: string): Promise<{ profile: Pr
   return row.handle === handle ? { profile: toProfile(row) } : { movedTo: row.handle };
 });
 
-/** Saves the profile. False when the handle is, or once was, someone else's. */
-export async function storeProfile(userId: number, p: Omit<Profile, "user_id" | "name">): Promise<boolean> {
+/** Each change leaves the old handle reserved, so this also stops one account collecting names. */
+const HANDLE_CHANGES: Limit = { limit: 3, windowMs: 30 * 86_400_000 };
+
+/** Saves the profile, or says why its handle can't be used. */
+export async function storeProfile(userId: number, p: Omit<Profile, "user_id" | "name">): Promise<string | null> {
   const now = Date.now();
+  // The handle is read, counted and claimed under one write lock, so saves at the same time can't slip past the limit.
   return tx(async () => {
-    if (p.handle) {
-      await run("INSERT INTO profile_handles (handle, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", p.handle, userId, now);
+    const before = await get<{ handle: string | null }>("SELECT handle FROM developer_profiles WHERE user_id = ?", userId);
+    if (before?.handle && !p.handle) return "Keep a handle: people may already have your link. Switch the profile off to hide it.";
+    if (p.handle && p.handle !== before?.handle) {
       const owner = await get<{ user_id: number }>("SELECT user_id FROM profile_handles WHERE handle = ?", p.handle);
-      if (owner?.user_id !== userId) return false;
+      if (owner && owner.user_id !== userId) return "That handle is taken. Choose another.";
+      const wait = before?.handle ? await consume([[`handle:${userId}`, HANDLE_CHANGES]]) : 0;
+      if (wait) return `Too many handle changes. Try again in ${Math.ceil(wait / 86_400)} day${wait > 86_400 ? "s" : ""}.`;
+      await run("INSERT INTO profile_handles (handle, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", p.handle, userId, now);
     }
     await run(
       `INSERT INTO developer_profiles (user_id, handle, headline, about, skills, from_cents, links, taking, public, public_since, updated_at)
@@ -85,6 +94,6 @@ export async function storeProfile(userId: number, p: Omit<Profile, "user_id" | 
       userId, p.handle || null, p.headline || null, p.about, p.skills.join("\n"), p.from_cents, JSON.stringify(p.links),
       p.taking ? 1 : 0, p.public ? 1 : 0, p.public ? now : null, now,
     );
-    return true;
+    return null;
   });
 }

@@ -51,6 +51,34 @@ function operatorRecipients(): string[] {
 
 const firstName = (name: string) => name.split(" ")[0];
 
+/* ---------------- project requests ---------------- */
+
+/** A client asked this developer to take on a project. */
+export async function notifyRequestReceived(requestId: number) {
+  const r = await get<{ name: string; details: string; client_name: string; client_email: string; developer_name: string; developer_email: string }>(
+    `SELECT r.name, r.details, u.name AS client_name, u.email AS client_email, dv.name AS developer_name, dv.email AS developer_email
+       FROM project_requests r JOIN users u ON u.id = r.client_id JOIN users dv ON dv.id = r.developer_id WHERE r.id = ?`,
+    requestId,
+  );
+  if (!r) return;
+  const base = await appUrl();
+  queueEmails([
+    renderEmail({
+      to: r.developer_email,
+      subject: `New project request: ${r.name}`,
+      heading: "New project request",
+      paragraphs: [
+        `Hi ${firstName(r.developer_name)},`,
+        `${r.client_name} (${r.client_email}) found your page and would like you to take on "${r.name}". Accept or decline it within 14 days. You can reply to this email to ask them something first.`,
+      ],
+      quote: r.details.length > 500 ? `${r.details.slice(0, 500)}…` : r.details,
+      cta: { label: "See the request", url: `${base}/studio/requests` },
+      fromName: r.client_name,
+      replyTo: { email: r.client_email, name: r.client_name },
+    }),
+  ]);
+}
+
 /* ---------------- deliverables ---------------- */
 
 export async function notifyDeliverableShipped(projectId: number, title: string, version: number, notes: string) {
