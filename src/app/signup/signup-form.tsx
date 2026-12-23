@@ -5,18 +5,22 @@ import { useActionState } from "react";
 import { signUp } from "@/app/actions/signup";
 import { FormNote, Submit } from "@/components/forms";
 
-export function SignUpForm() {
+/** `request`: the brief waiting in this browser is sent once they confirm their address. */
+export function SignUpForm({ kind, request = false }: { kind: "developer" | "client"; request?: boolean }) {
   const [state, action] = useActionState(signUp, undefined);
   if (state?.ok) {
     return (
       <p role="status" className="border-2 border-good bg-card px-4 py-3 text-sm">
         <span className="font-semibold text-good">Almost there.</span> {state.message}
+        {request && " Your request is sent as soon as you confirm."}
       </p>
     );
   }
   return (
     // Re-keyed on each reply so the typed name and email come back after an error.
     <form key={JSON.stringify(state?.fields ?? {})} action={action} className="grid gap-4">
+      <input type="hidden" name="kind" value={kind} />
+      {request && <input type="hidden" name="request" value="1" />}
       <label className="field">
         <span className="label">Your name</span>
         <input name="name" required maxLength={120} autoComplete="name" className="input" defaultValue={state?.fields?.name} />

@@ -9,7 +9,7 @@ import { GoogleMark } from "@/components/google-mark";
  * forms go to this site, and browsers apply that to the redirect to Google too. It stays off until the
  * terms box is ticked; the server checks `terms=1` as well.
  */
-export function GoogleSignUp() {
+export function GoogleSignUp({ kind, next }: { kind: "developer" | "client"; next?: string }) {
   const [agreed, setAgreed] = useState(false);
   const [nudge, setNudge] = useState(false);
   return (
@@ -30,7 +30,7 @@ export function GoogleSignUp() {
         </span>
       </label>
       <a
-        href="/api/auth/google?signup=1&terms=1"
+        href={`/api/auth/google?signup=1&terms=1${kind === "client" ? "&client=1" : ""}${next ? `&next=${encodeURIComponent(next)}` : ""}`}
         aria-disabled={!agreed}
         onClick={(e) => {
           if (!agreed) {

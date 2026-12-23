@@ -22,7 +22,7 @@ export async function sendSignupLink(email: string, token: string) {
       heading: "Confirm your email",
       paragraphs: [
         "Hi there,",
-        "Someone asked to create a JustShipItAnon developer account with this address. If it was you, confirm it below to finish. The link works for 24 hours.",
+        "Someone asked to create a JustShipItAnon account with this address. If it was you, confirm it below to finish. The link works for 24 hours.",
         "If it wasn't you, ignore this email and no account is created.",
       ],
       cta: { label: "Confirm my email", url },

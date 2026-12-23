@@ -27,7 +27,7 @@ const DAY = 86_400_000;
 
 /* ---------- stand-in Google (as in security-attack.ts) ---------- */
 type GoogleWho = { sub: string; email: string; name: string; email_verified: boolean };
-const googleNext: GoogleWho = { sub: "g-0", email: "nobody@requests.test", name: "Nobody", email_verified: true };
+let googleNext: GoogleWho = { sub: "g-0", email: "nobody@requests.test", name: "Nobody", email_verified: true };
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const fakeGoogle = http
   .createServer(async (req, res) => {
@@ -101,6 +101,14 @@ async function page(p: string, jar = new Jar()) {
   // What a person sees: no scripts, styles or tags.
   const seen = text.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, "").replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
   return { status: res.status, location: (res.headers.get("location") ?? "").replace(BASE, ""), text, seen };
+}
+
+async function viaGoogle(start: string, who: Partial<GoogleWho> & { email: string }, jar = new Jar()) {
+  googleNext = { sub: `g-${who.email}`, name: "Googled Person", email_verified: true, ...who };
+  const first = await page(start, jar);
+  if (!first.location.startsWith(GOOGLE)) return { jar, location: first.location };
+  const back = (await fetch(first.location, { redirect: "manual" })).headers.get("location") ?? "";
+  return { jar, location: (await page(back.replace(BASE, ""), jar)).location };
 }
 
 /* ---------- reporting ---------- */
@@ -350,6 +358,103 @@ async function main() {
   await brief(unsure.jar);
   r = await send(unsure.jar);
   check(r.redirect === "/verify" && waiting(unsure) === 0, "an unconfirmed email address sends nothing", r.redirect || r.error);
+
+  /* ================================================================ */
+  section("Joining as a client");
+  type Account = { id: number; is_developer: number; developer_since: number | null; email_verified_at: number | null; name: string } | undefined;
+  const account = (email: string) => one<Account>("SELECT * FROM users WHERE email = ?", email);
+  const linkIn = async (email: string) => {
+    await settled(() => mails(email), 1);
+    return lastMail(email).match(/\/verify\?token=([A-Za-z0-9_-]+)/)?.[1] ?? "";
+  };
+  const join = (email: string, jar: Jar, over: Record<string, string> = {}) => act("signUp", { name: "Nina New", email, password: PW, terms: "on", kind: "client", request: "1", ...over }, jar);
+  const signIn = (email: string, jar = new Jar(), next = "") => act("login", { email, password: PW, next }, jar).then((x) => ({ jar, to: x.redirect, error: x.error }));
+  const host = await publicDev();
+
+  const nina = new Jar();
+  await brief(nina, { handle: host.handle });
+  const choices = await page("/request", nina);
+  check(choices.seen.includes("Continue with Google") && choices.seen.includes("Create account") && choices.seen.indexOf("Continue with Google") < choices.seen.indexOf("Create account") && /href="\/login\?next=(%2F|\/)request"/.test(choices.text), "a visitor is offered Google first, then email, then signing in", choices.seen.slice(0, 300));
+  r = await join("nina@requests.test", nina);
+  const askedInbox = r.message;
+  check(/Check your inbox/.test(r.message) && !account("nina@requests.test"), "email sign-up waits for its link", r.error);
+  const ninaLink = await linkIn("nina@requests.test");
+  check(!/developer account/.test(lastMail("nina@requests.test")), "whose email doesn't call them a developer");
+  check((await page(`/verify?token=${ninaLink}`)).seen.includes("request"), "the link's page says the request is sent on confirming");
+  r = await act("confirmEmail", { token: ninaLink, password: "wrong-pass-123" }, new Jar());
+  check(Boolean(r.error) && !account("nina@requests.test") && n("SELECT COUNT(*) n FROM project_requests WHERE developer_id = ?", host.id) === 0, "the wrong password makes no account and sends nothing", r.error);
+  r = await act("confirmEmail", { token: ninaLink, password: PW }, new Jar()); // another device: no cookies at all
+  const ninaId = account("nina@requests.test")?.id ?? 0;
+  check(account("nina@requests.test")?.is_developer === 0 && account("nina@requests.test")?.developer_since === null && waiting({ id: ninaId }) === 1, "confirming on another device makes a client account and sends the request", r.error || r.redirect);
+  check((await page(r.redirect)).seen.includes("request is sent"), "and the sign-in page says so", r.redirect);
+  check((await settled(() => mails(host.email), 1)) === 1, "the developer hears about it once", mails(host.email));
+
+  const omar = new Jar();
+  await brief(omar, { handle: host.handle, name: "Omar's shop" });
+  await join("omar@requests.test", omar);
+  const omarLink = await linkIn("omar@requests.test");
+  exec("UPDATE developer_profiles SET taking = 0 WHERE user_id = ?", host.id);
+  r = await act("confirmEmail", { token: omarLink, password: PW }, new Jar());
+  const omarId = account("omar@requests.test")?.id ?? 0;
+  check(omarId > 0 && waiting({ id: omarId }) === 0 && (await page(r.redirect)).seen.includes("wasn't sent"), "if the developer closed meanwhile, the account is made and nothing is sent", r.error || r.redirect);
+  const omarIn = await signIn("omar@requests.test");
+  check(omarIn.to === "/request" && (await page("/request", omarIn.jar)).seen.includes("Omar's shop"), "and signing in on another device shows the text", omarIn.to || omarIn.error);
+  exec("UPDATE developer_profiles SET taking = 1 WHERE user_id = ?", host.id);
+
+  const late = new Jar();
+  await brief(late, { handle: host.handle });
+  exec("UPDATE request_drafts SET expires_at = ? WHERE developer_id = ? AND user_id IS NULL", Date.now() + 60_000, host.id);
+  await join("late@requests.test", late);
+  check(n("SELECT MIN(expires_at) n FROM request_drafts WHERE developer_id = ? AND user_id IS NULL", host.id) > Date.now() + DAY - 60_000, "a brief lives as long as the link that sends it");
+
+  const gita = new Jar();
+  await brief(gita, { handle: host.handle });
+  let g = await viaGoogle("/api/auth/google?signup=1&client=1&next=/request", { email: "gita@requests.test" }, gita);
+  check(g.location === "/request?error=terms" && !account("gita@requests.test"), "Google sign-up needs the terms ticked", g.location);
+  check((await page("/request?error=terms", gita)).seen.includes("Tick the box"), "and says so on the same page");
+  g = await viaGoogle("/api/auth/google?signup=1&client=1&terms=1&next=/request", { email: "gita@requests.test" }, gita);
+  const gitaId = account("gita@requests.test")?.id ?? 0;
+  check(g.location === "/request" && account("gita@requests.test")?.is_developer === 0 && waiting({ id: gitaId }) === 0, "with Google they come back to the brief as a client, nothing sent yet", g.location);
+  r = await send(gita);
+  check(waiting({ id: gitaId }) === 1, "until they press Send", r.error);
+
+  const knownDev = user("Known Dev", true);
+  const kjar = new Jar();
+  await brief(kjar, { handle: host.handle });
+  r = await join(knownDev.email, kjar);
+  check(r.message === askedInbox && account(knownDev.email)?.is_developer === 1 && account(knownDev.email)?.name === "Known Dev", "an address with an account gets the same reply, and that account is untouched", r.message || r.error);
+  let back = await signIn(knownDev.email, kjar, "/request");
+  check(back.to === "/request" && (await page("/request", kjar)).seen.includes("Ready to send?") && account(knownDev.email)?.is_developer === 1, "signing in instead returns to the brief", back.to || back.error);
+  back = await signIn(knownDev.email, new Jar());
+  check(back.to === "/studio" || back.to === "/request", "a normal sign-in still works", back.to);
+  const googleDev = await viaGoogle("/api/auth/google?signup=1&client=1&terms=1", { email: knownDev.email });
+  check(googleDev.location === "/studio" && account(knownDev.email)?.is_developer === 1, "an existing developer using the client button stays a developer", googleDev.location);
+
+  await act("signUp", { name: "Devi Dev", email: "devi@requests.test", password: PW, terms: "on" }, new Jar());
+  await act("confirmEmail", { token: await linkIn("devi@requests.test"), password: PW }, new Jar());
+  check(account("devi@requests.test")?.is_developer === 1 && Number(account("devi@requests.test")?.developer_since) > 0, "the developer sign-up still makes developers");
+  g = await viaGoogle("/api/auth/google?signup=1&terms=1", { email: "gdev@requests.test" });
+  check(g.location === "/studio" && account("gdev@requests.test")?.is_developer === 1, "with Google too", g.location);
+  // A sign-up started just before this version went live: its row and cookie know nothing of kinds.
+  const oldToken = crypto.randomBytes(32).toString("base64url");
+  exec("INSERT INTO pending_signups (token_hash, email, name, password_hash, terms_accepted_at, expires_at) VALUES (?, 'before@requests.test', 'Before', ?, ?, ?)", crypto.createHash("sha256").update(oldToken).digest("hex"), hash, Date.now(), Date.now() + DAY);
+  await act("confirmEmail", { token: oldToken, password: PW }, new Jar());
+  check(account("before@requests.test")?.is_developer === 1, "so does one that was waiting before the change");
+  const oldCookie = new Jar();
+  const start1 = await page("/api/auth/google?signup=1&terms=1", oldCookie);
+  const flow = JSON.parse(Buffer.from(oldCookie.c.jsia_google ?? "", "base64url").toString() || "{}");
+  delete flow.client;
+  oldCookie.c.jsia_google = b64(flow);
+  googleNext = { sub: "g-old", email: "oldflow@requests.test", name: "Old Flow", email_verified: true };
+  const back1 = (await fetch(start1.location, { redirect: "manual" })).headers.get("location") ?? "";
+  await page(back1.replace(BASE, ""), oldCookie);
+  check(account("oldflow@requests.test")?.is_developer === 1, "and a Google sign-up already under way");
+
+  check((await page("/signup/client")).seen.includes("Create account"), "clients can join without a brief");
+  await join("plain@requests.test", new Jar(), { request: "" });
+  await act("confirmEmail", { token: await linkIn("plain@requests.test"), password: PW }, new Jar());
+  const plainIn = await signIn("plain@requests.test");
+  check(plainIn.to === "/portal" && account("plain@requests.test")?.is_developer === 0, "and land on their portal", plainIn.to || plainIn.error);
 
   await stopServer();
   db.close();

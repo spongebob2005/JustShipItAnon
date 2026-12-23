@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { sendDraft } from "@/app/actions/requests";
+import { SignUpChoices } from "@/app/signup/choices";
 import { AuthFrame } from "@/components/auth-frame";
 import { StatefulForm, Submit } from "@/components/forms";
 import { getUser, requireUser } from "@/lib/auth";
@@ -10,7 +11,7 @@ import { currentDraft, type Draft } from "@/lib/requests";
 export const metadata: Metadata = { title: "Your request", robots: { index: false } };
 
 /** After the brief: sign in or join if needed, then look it over and send it. */
-export default async function RequestPage() {
+export default async function RequestPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const signedIn = await getUser();
   // Someone with an unconfirmed address or a temporary password is sent to sort that out first.
   const user = signedIn && (await requireUser("portal"));
@@ -27,9 +28,12 @@ export default async function RequestPage() {
   }
   if (!user) {
     return (
-      <AuthFrame title="One last step" intro={`${draft.developer_name} needs to know who's asking.`}>
+      <AuthFrame title="One last step" intro={`Make a free account so ${draft.developer_name} knows who's asking and can answer you.`}>
         <BriefCard draft={draft} />
-        <p className="mt-6"><Link href="/login?next=/request" className="btn btn-signal w-full py-3 text-base">Sign in to send it</Link></p>
+        <SignUpChoices kind="client" error={(await searchParams).error} request />
+        <p className="mt-8 border-t-2 border-line pt-5 text-sm text-ink-2">
+          Already have an account? <Link href="/login?next=/request" className="font-semibold underline underline-offset-2 hover:text-signal-text">Sign in to send it</Link>.
+        </p>
       </AuthFrame>
     );
   }

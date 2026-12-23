@@ -6,7 +6,7 @@ import { confirmEmail, resendVerification } from "@/app/actions/signup";
 import { AuthFrame } from "@/components/auth-frame";
 import { StatefulForm, Submit } from "@/components/forms";
 import { getUser, homeFor } from "@/lib/auth";
-import { pendingSignupIsLive } from "@/lib/pending-signup";
+import { peekPendingSignup } from "@/lib/pending-signup";
 import { tokenIsLive } from "@/lib/tokens";
 
 export const metadata: Metadata = { title: "Confirm your email" };
@@ -20,7 +20,8 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
   const token = Array.isArray(raw) ? raw[0] : raw;
 
   if (token) {
-    const isSignup = await pendingSignupIsLive(token);
+    const signup = await peekPendingSignup(token);
+    const isSignup = Boolean(signup);
     if (!isSignup && !(await tokenIsLive(token, "verify"))) {
       return (
         <AuthFrame title="Link expired" intro="This link has expired or was already used.">
@@ -32,7 +33,7 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
       );
     }
     return (
-      <AuthFrame title="Confirm your email" intro="Enter the password you chose to finish. Then sign in with it.">
+      <AuthFrame title="Confirm your email" intro={signup?.draft_hash ? "Enter the password you chose. Your project request is sent as soon as you confirm." : "Enter the password you chose to finish. Then sign in with it."}>
         <StatefulForm action={confirmEmail} hidden={{ token }} className="mt-8 grid gap-3" submit={<Submit className="btn btn-signal w-full py-3 text-base" pendingText="Confirming…">Confirm my email</Submit>}>
           {isSignup && (
             <label className="field">

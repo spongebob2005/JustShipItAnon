@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS email_tokens (
   used_at INTEGER
 );
 
--- A developer sign-up waiting for its email to be confirmed. The account is only created then, with
+-- A sign-up waiting for its email to be confirmed. The account is only created then, with
 -- this sign-up's details, so nobody can claim an address they can't read. Each sign-up has its own link.
 CREATE TABLE IF NOT EXISTS pending_signups (
   token_hash TEXT PRIMARY KEY,
@@ -362,6 +362,9 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   // Pro: the colour on a developer's invoices, and whether unpaid ones get reminder emails.
   ["users", "accent_color", "ALTER TABLE users ADD COLUMN accent_color TEXT"],
   ["users", "invoice_reminders", "ALTER TABLE users ADD COLUMN invoice_reminders INTEGER NOT NULL DEFAULT 0"],
+  // Clients can sign up too. Rows from before that are all developers. draft_hash: the brief to send on confirming.
+  ["pending_signups", "is_developer", "ALTER TABLE pending_signups ADD COLUMN is_developer INTEGER NOT NULL DEFAULT 1"],
+  ["pending_signups", "draft_hash", "ALTER TABLE pending_signups ADD COLUMN draft_hash TEXT"],
   // The last reminder sent for an invoice, as days past its due date (-1: none yet).
   ["invoices", "reminder_stage", "ALTER TABLE invoices ADD COLUMN reminder_stage INTEGER NOT NULL DEFAULT -1"],
   // The developer who runs the project. NULL only before the platform upgrade.

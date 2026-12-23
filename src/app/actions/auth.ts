@@ -1,5 +1,6 @@
 "use server";
 
+import { landingFor } from "@/lib/requests";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -124,7 +125,7 @@ async function startSignedInSession(user: SignInAccount, formData: FormData): Pr
   await createSession(user.id);
   await trustThisDevice(user.id);
   if (user.must_change_password) redirect(PASSWORD_SETUP_PATH);
-  redirect(safeRedirectPath(formData.get("next"), homeFor(user)));
+  redirect(safeRedirectPath(formData.get("next"), "") || (await landingFor(user)));
 }
 
 /** Second step of a two-step sign-in: the 6-digit code from the authenticator app. */

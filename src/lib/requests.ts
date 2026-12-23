@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { homeFor } from "./auth";
 import { get, run, tx } from "./db";
 import { notifyRequestReceived } from "./notify";
 import { consume, type Limit, refund } from "./rate-limit";
@@ -51,6 +52,14 @@ export async function currentDraft(userId?: number): Promise<Draft | null> {
   const mine = looksLikeToken(token) ? await get<Draft>(`${DRAFT} AND d.token_hash = ? AND (d.user_id IS NULL OR d.user_id = ?)`, now, hashToken(token), me) : undefined;
   return mine ?? (userId ? await get<Draft>(`${DRAFT} AND d.user_id = ? ORDER BY d.expires_at DESC LIMIT 1`, now, userId) : undefined) ?? null;
 }
+
+export const draftByHash = async (hash: string): Promise<Draft | null> => (await get<Draft>(`${DRAFT} AND d.token_hash = ?`, Date.now(), hash)) ?? null;
+
+/** Keeps a draft for as long as the sign-up link that will send it. */
+export const keepDraft = (hash: string) => run("UPDATE request_drafts SET expires_at = ? WHERE token_hash = ?", Date.now() + DRAFT_TTL_MS, hash);
+
+/** Where someone lands after signing in: back at a brief they haven't sent yet, or their usual home. */
+export const landingFor = async (user: Pick<User, "id" | "is_developer">) => ((await currentDraft(user.id)) ? "/request" : homeFor(user));
 
 /**
  * Turns a draft into a request, for an account whose email is confirmed. Every way of signing up or in

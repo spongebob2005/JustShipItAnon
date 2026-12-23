@@ -13,17 +13,23 @@ export const metadata: Metadata = { title: "Sign in" };
 /** What went wrong on the way back from Google (?error=…). Fixed messages: nothing from the URL is shown. */
 const GOOGLE_ERRORS: Record<string, string> = {
   google_no_account:
-    "No account uses that Google email. Developers can create one from Sign up; clients sign in with the email their developer invited.",
+    "No account uses that Google email. Developers can create one from Sign up; clients join from their developer's page or an invite.",
   google_mismatch: "This account is linked to a different Google account. Use that one, or sign in with your password.",
   google_unverified: "Google hasn't verified that email address yet, so it can't be used to sign in.",
   google_failed: "Google sign-in didn't finish. Try again, or sign in with your password.",
   google_off: "Google sign-in isn't set up here. Sign in with your email and password.",
 };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; confirmed?: string; reset?: string }> }) {
+/** After confirming a sign-up that came with a project brief (?request=…). */
+const CONFIRMED: Record<string, string> = {
+  sent: "Email confirmed, and your request is sent. Sign in to follow it.",
+  kept: "Email confirmed, but your request wasn't sent: the developer may have stopped taking projects. Sign in to see it.",
+};
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string; confirmed?: string; reset?: string; request?: string }> }) {
   const user = await getUser();
   if (user) redirect(homeFor(user));
-  const { next: rawNext, error, confirmed, reset } = await searchParams;
+  const { next: rawNext, error, confirmed, reset, request } = await searchParams;
   const next = safeRedirectPath(rawNext, "");
   const google = googleEnabled();
   const errorText = error ? GOOGLE_ERRORS[error] : undefined;
@@ -32,7 +38,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <AuthFrame title="Sign in" intro="Developers: your projects and clients. Clients: your projects, reviews and invoices.">
       {(confirmed || reset) && !errorText && (
         <p role="status" className="mt-6 border-2 border-good bg-card px-3 py-2 text-sm text-good">
-          {reset ? "Password changed. Sign in with the new one." : "Email confirmed. Sign in to carry on."}
+          {reset ? "Password changed. Sign in with the new one." : (CONFIRMED[request ?? ""] ?? "Email confirmed. Sign in to carry on.")}
         </p>
       )}
       {errorText && (
@@ -63,7 +69,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <p className="mt-10 border-t-2 border-line pt-5 text-sm text-ink-2">
         New here?{" "}
         <Link href="/signup" className="font-semibold underline underline-offset-2 hover:text-signal-text">Create a developer account</Link>.
-        Clients get an invite from their developer.
+        Clients join from their developer&apos;s page or an invite.
       </p>
     </AuthFrame>
   );
