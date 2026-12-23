@@ -32,10 +32,11 @@
 |---|---|
 | **Live** | <https://justshipitanon.sameeranshinde.me>, on Vercel (functions in Mumbai, `bom1`) with a Turso database |
 | **Who it's for** | Any freelance developer signs up, brings in clients by email invite or from their own shareable page, and runs their projects here |
-| **Plans** | Free (2 active projects) and Pro (monthly: unlimited projects, invoice reminders, templates, own invoice colour, CSV). Off until Dodo Payments is live; clients are always free |
+| **Plans** | Free (2 active projects) and Pro ($9 a month: unlimited projects, invoice reminders, templates, own invoice colour, CSV). Pro is on sale through Dodo Payments, with a 14-day refund; clients are always free |
 | **Sign-in** | Email and password or Google, with optional two-step sign-in through an authenticator app |
 | **Email** | Sent through Brevo's free plan, with a weekly check that keeps the key alive and warns before it expires |
-| **Getting paid** | Each developer adds their own payment link (Stripe, PayPal, Razorpay, Wise…) and the invoice shows it. Money never passes through the site |
+| **Getting paid** | Each developer adds their own payment link (Stripe, PayPal, Razorpay, Wise…) and the invoice shows it. Client payments never pass through the site |
+| **Built, not switched on** | The searchable developer list. Developer pages work now through their own links |
 | **Checked** | Security policy, break-in attempts, load and the database upgrade all run from `npm` scripts (see [Scripts](#scripts)); the main ones run on every push, and production only updates when they pass |
 
 <details>
@@ -44,7 +45,7 @@
 https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 </details>
 
-## What's inside
+## Routes
 
 | Part | Where | What it does |
 |---|---|---|
@@ -54,6 +55,7 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 | **Developer pages** | `/d/<handle>` | A developer's public page (off until they switch it on): headline, skills, past work, starting price, a **Request a project** button and a **Report this page** link |
 | **Requests** | `/studio/requests` | Accepting a request makes its sender a client and its brief a project. Unanswered ones close after 14 days |
 | **Developer list** | `/developers` | A searchable list of public pages. A 404 unless `DIRECTORY_ENABLED=1` |
+| **Pricing and policies** | `/`, `/refunds`, `/terms`, `/privacy` | Free and Pro side by side on the home page, plus the refund policy, terms and privacy pages |
 | **Studio** | `/studio` | A developer's own projects, clients, invites and invoices. Developers never see each other's work |
 | **Client portal** | `/portal` | Each project drawn as a delivery route of milestones, plus what needs the client now: deliverables to review and invoices to pay |
 | **Invites** | `/invite/…` | A client joins from their developer's emailed invite: a new account, or an existing one signed in with the invited email |
@@ -63,40 +65,82 @@ https://github.com/user-attachments/assets/ac423560-6f08-435c-8681-2bd919dfb9bf
 
 One account can be both: a developer who is also someone else's client, or has sent a request, gets a switch between **Studio** and **Portal**.
 
-## Quick start
+## Running locally
 
-You need **Node.js 22.13 or newer**. Locally the app uses Node's built-in `node:sqlite`, so there's no database server and nothing native to compile. In production you can keep that file on a server's disk, or use [Turso](https://turso.tech) (hosted SQLite) to run on Vercel.
+Requires Node.js 22.13 or newer. The local database is Node's built-in `node:sqlite`, so there is no database server and no native module to compile.
 
 ```bash
 npm install
-cp .env.example .env.local   # optional: every setting has a working default
-npm run dev                  # http://localhost:3000
+npm run dev    # http://localhost:3000
 ```
 
-The first request creates an empty database (`data/justshipitanon.db`). There are no built-in accounts, demo logins or sample projects.
+The first query creates `data/justshipitanon.db`. Nothing is seeded: no accounts, no sample data. Every setting is optional in development (see [Configuration](#configuration)); with no email provider set, outgoing email is printed to the terminal, including confirmation and invite links.
 
-1. Open `/signup` and create a developer account. With no email service set, `npm run dev` prints every email in the terminal instead of sending it: open the confirmation link from there, enter your password to finish, and sign in.
-2. In **Studio > Clients**, invite a client. Their invite link is printed the same way; open it in a private window to join as them.
-3. Open a project for that client, ship a deliverable and send an invoice, then switch windows to see the client's side.
+## Architecture
 
-Delete the `data/` folder to start over from scratch.
+A single Next.js App Router application. Pages are Server Components that query the database directly, writes go through Server Actions, and route handlers exist only for the Google OAuth flow, the Dodo webhook, the CSV export and the scheduled jobs. There is no ORM, no separate API and no external queue or cache.
 
-## How a project flows
+| Layer | Implementation |
+|---|---|
+| **Request entry** | `src/proxy.ts` generates a 128-bit nonce and the Content-Security-Policy for each page request. Static headers come from `next.config.ts` |
+| **Rendering** | Per request. `cacheComponents` is off because almost every page depends on the session cookie |
+| **Authentication** | `requireUser()` in `src/lib/auth.ts`, called by signed-in pages and again by every server action that needs an account. The session lookup is memoised per request with React `cache()` |
+| **Authorization** | Ownership checks in `src/lib/queries.ts` (`ownedProject`, `ownedProjectOf`, `projectFor`). A row that belongs to someone else gives a 404, the same as a missing one |
+| **Database** | `src/lib/db.ts` exposes `all`, `get`, `run` and `tx` over two backends: `node:sqlite` (WAL, foreign keys on) and Turso through the fetch-based `@libsql/client/web` |
+| **Transactions** | `tx()` carries its connection in `AsyncLocalStorage`, so queries at any depth join the open transaction. Local transactions use `BEGIN IMMEDIATE` and are queued in process |
+| **Email** | Messages triggered by user actions are queued with Next.js `after()` and sent once the response has finished |
+| **Scheduled work** | Two private Vercel Schedules functions: `daily` (10:00 IST) and `brevo-keepalive` (Mondays, 09:00 IST) |
+
+The `daily` job expires unanswered requests, sends account notices and report summaries, re-syncs subscriptions whose billing period has passed, then sends invoice reminders. The order matters: the sync runs first so reminders only go out for developers still on Pro.
+
+### Data model
+
+Plain SQL, defined in `src/lib/db.ts`. Timestamps are Unix milliseconds, and money is stored as integer cents.
+
+| Area | Tables |
+|---|---|
+| **Accounts** | `users`, `sessions`, `trusted_devices`, `login_challenges`, `email_tokens`, `pending_signups`, `contact_confirmations` |
+| **Work** | `projects`, `milestones`, `deliverables`, `messages`, `invoices`, `activity`, `project_templates` |
+| **Relationships** | `developer_clients` (many to many), `invites` |
+| **Public pages and requests** | `developer_profiles`, `profile_handles`, `request_drafts`, `project_requests` |
+| **Moderation** | `reports`, `account_notices` |
+| **Billing** | `subscriptions` |
+| **Operations** | `emails`, `rate_limits`, `id_high_water`, `app_settings`; `leads` remains from the studio version |
+
+- **One account type.** `users.is_developer` turns on the studio side, so one account can be a developer and someone else's client.
+- **Migrations run on the first query of each server process.** The schema is idempotent, missing columns are added from an ordered list, and the column changes and data upgrades share one write transaction, so two instances starting together can't both migrate.
+- **Ids are never reused.** Invoices use `AUTOINCREMENT`; projects use a high-water mark kept by a delete trigger. An old link or invoice number can't point at a different record.
+
+### Consistency under concurrency
+
+Serverless instances share no memory, so races are settled in the database rather than with in-process locks:
+
+- **State changes are conditional updates.** Accepting a request runs `UPDATE ... WHERE status = 'waiting' AND expires_at > ?` and continues only if a row changed. Email tokens, request expiry and invoice reminders are claimed the same way.
+- **Acceptance is atomic.** The status change, the client link and the new project share one transaction. If the Free limit is reached, all of it rolls back and the request stays open.
+- **Uniqueness is enforced by partial indexes:** one waiting request per client, and one open report per reporter and target.
+- **Rate limits count before they decide.** Each counter is a single `INSERT ... ON CONFLICT ... RETURNING`, so a parallel burst can't read a stale count.
+
+### Billing
+
+- **Dodo is the source of truth.** A `subscription.*` event only identifies the subscription; its state is then fetched from the API. Replayed, late and out-of-order events converge on the same result, and a `synced_at` guard stops an older read from overwriting a newer one.
+- **Webhook signatures are verified against the raw body** before parsing. A failed sync throws, so Dodo retries.
+- **Checkout metadata is signed.** The account id carries an HMAC-SHA256 signature, because Dodo's public payment links let a buyer set metadata.
+- **Entitlement** is derived in `src/lib/plans.ts`. `active` and `past_due` both count as Pro, and developers from before plans launched keep unlimited projects.
+
+## Project lifecycle
 
 ```
- Invite ──▶ Client ──▶ Project ──▶ Ship ──▶ Review ──▶ Invoice ──▶ Paid
- by email   joins      milestones  v1, v2…  approve /  your payment marked by
-            (7 days)                        request    link on it   the developer
-                                            changes
+ Invite  ──┐
+           ├──▶ Project ──▶ Deliverable ──▶ Review ──▶ Invoice ──▶ Paid
+ Request ──┘    milestones  v1, v2…         approve /  payment     marked by
+                                            changes    link        developer
 ```
 
-1. **Invite a client** from Studio (the link works once and for 7 days, and only for the invited email), or **accept a request** sent from your page, which does steps 1 and 2 at once.
-2. **Open a project** with milestones, dates and a budget. The milestones become the route the client sees.
-3. **Ship a deliverable** (title, link, notes). Shipping the same title again creates a new version.
-4. The client **approves**, or **requests changes** with a note that also goes into the message thread.
-5. **Send an invoice.** It carries your business name, address, tax ID, contact email and payment link from **Account > Invoice details**. The client pays you directly, and you mark the invoice paid.
-
-Every step is recorded on the project's activity timeline and triggers the right email. Emails about a project come "from" the developer's name via JustShipItAnon, and replies go to the developer.
+- **Entry:** an invite is single-use, bound to one email address and valid for 7 days. A request comes from a developer's page and expires after 14 days.
+- **Deliverables are versioned by title:** shipping the same title again creates the next version.
+- **Requesting changes** stores the client's note and also posts it to the message thread.
+- **Payment happens off the platform.** The invoice shows the developer's own link, and the developer marks it paid.
+- **Every step** is written to the `activity` table and triggers the emails listed under [Email](#email).
 
 ## Configuration
 
@@ -114,7 +158,7 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `BREVO_KEY_EXPIRES` | optional | The key's expiry date (`YYYY-MM-DD`). From a month before, `OPERATOR_EMAIL` gets a weekly reminder |
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | email | A Gmail account to send from, with an app password (needs 2-Step Verification). Used instead of Brevo when both are set |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email | Sends through Resend instead (needs a verified domain). Used instead of the others when set |
-| `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key a day close to Brevo's email limit, or a reported page or request; otherwise never anything about a developer's clients |
+| `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key, a day close to Brevo's email limit, or a reported page or request; otherwise never anything about a developer's clients |
 | `DIRECTORY_ENABLED` | optional | `1` shows the public developer list at `/developers` |
 | `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRO_PRODUCT_ID` | paid plans | Sell the Pro plan through Dodo Payments. Plans stay off until all three are set and, in production, `DODO_PAYMENTS_ENVIRONMENT=live_mode`. The Dodo product's price must match `PRO_PRICE` in `src/lib/plans.ts` |
 | `PLANS_ALLOW_TEST_MODE` | staging only | `1` runs plans against Dodo's test mode. Never on the real site: test cards would buy Pro |
@@ -122,26 +166,25 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 
 ## Integrations
 
-### Sign in with Google
+### Google sign-in
 
-1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), set up the **OAuth consent screen** (External). The `openid`, `email` and `profile` scopes need no review.
-2. **Create credentials > OAuth client ID > Web application**, with the authorized redirect URI `{APP_URL}/api/auth/google/callback` (locally: `http://localhost:3000/api/auth/google/callback`).
-3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and restart.
+OpenID Connect, authorization code flow with PKCE (S256), a one-time `state` and a `nonce`. Scopes are `openid email profile`, and the redirect URI is `{APP_URL}/api/auth/google/callback`.
 
-How it behaves:
-
-- **On the sign-in page, Google never creates accounts.** It signs in to the account linked to that Google account, or to the one with the same Google-verified email.
-- **On the sign-up pages, it creates an account** (a developer's on `/signup`, a client's on `/signup/client` and when sending a request) for a Google-verified email that has none, once the terms box is ticked. If the email already belongs to a client signing up as a developer, they're signed in and offered the developer side instead.
-- **A different Google email works too.** Signed-in users can connect any Google account from **Account > Google sign-in**; the account's email is told when that happens. Changing or resetting the password disconnects a Google account under another email.
-- **Accounts with two-step sign-in on don't use Google**, since it would skip the code.
+- **The sign-in page never creates accounts.** It matches the linked Google `sub` first, then the Google-verified email.
+- **The sign-up pages can create one** (a developer's on `/signup`, a client's on `/signup/client` and when sending a request), once the terms box is ticked. If the email already belongs to a client signing up as a developer, they're signed in and offered the developer side instead.
+- **A signed-in user can link a Google account under another email** from `/account`; the account's email is told. Changing or resetting the password unlinks it.
+- **Accounts with two-step sign-in don't use Google**, since it would skip the code.
 
 ### Email
 
-Three ways to send. Without one, nothing leaves the server: `npm run dev` prints each email in the terminal, and every email is recorded in the database's `emails` table either way.
+With several providers configured, the first in this order is used. Every message is also recorded in the `emails` table.
 
-- **Brevo, no domain needed.** Sign up for Brevo's free plan (300 emails a day), verify a sender address under **Senders**, create an API key under **SMTP & API**, and set `BREVO_API_KEY` and `BREVO_SENDER`. Brevo disables keys unused for 90 days, so a weekly schedule (`brevo-keepalive` in `vercel.json`) uses the key once; Brevo's **Authorized IPs** blocking must be off for API keys, because Vercel's addresses change.
-- **Gmail, no domain needed.** Make a Gmail account for the site, turn on 2-Step Verification, create an app password at <https://myaccount.google.com/apppasswords>, and set `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD`. Gmail allows about 500 a day.
-- **Resend, with your own domain.** Verify the domain in Resend, then set `RESEND_API_KEY` and `EMAIL_FROM`.
+| Provider | Transport | Constraints |
+|---|---|---|
+| **Resend** | HTTP API | Needs a verified domain |
+| **Gmail** | SMTP through `nodemailer`, app password | About 500 a day |
+| **Brevo** | HTTP API | 300 a day on the free plan. Keys unused for 90 days are disabled, hence the weekly `brevo-keepalive` job. **Authorized IPs** blocking must be off for API keys, because Vercel's addresses change |
+| **None** | Database only | `npm run dev` also prints each message to the terminal |
 
 | Event | Client gets | Developer gets |
 |---|---|---|
@@ -157,53 +200,23 @@ Three ways to send. Without one, nothing leaves the server: `npm run dev` prints
 
 Account emails (sign-up and contact-email confirmations, password resets, "your invoice details changed", "Google sign-in was connected") go to the account's own sign-in email. Emails are sent after the page responds, so clicks never wait on the provider.
 
-## Going live
+## Deployment
 
-Two ways to host it:
+| | Vercel | Own server |
+|---|---|---|
+| **Database** | Turso (`TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`); the server refuses to start without it | SQLite file on a persistent disk (`DATABASE_PATH`), or Turso |
+| **Region** | `bom1` in `vercel.json`, the same region as the database. Every query is a network round trip, so the two must stay together | Any |
+| **Scheduled jobs** | Vercel Schedules, declared in `vercel.json` | Not available: those functions can only be invoked by Vercel's scheduler |
+| **Backups** | Turso point-in-time restore | Copying the file is up to the operator |
 
-- **Vercel, with a Turso database.** Vercel's servers have no lasting disk, so the data lives in Turso. Steps below.
-- **Your own server with a disk** (a VPS, Railway, or Fly.io with a volume), keeping the SQLite file. Set `DATABASE_PATH` to a file on the persistent disk, and back it up regularly.
+Requirements in production:
 
-### Deploy on Vercel with Turso
+- `APP_URL` must be set. Requests are refused without it, rather than trusting the spoofable `Host` header. It is also read at build time, where an `https://` value switches HSTS on.
+- `TRUSTED_PROXY_HOPS` must match the number of reverse proxies (usually `1`), or per-IP limits stay off. The startup log warns while it's unset.
+- One email provider is needed, or nobody can confirm a sign-up.
+- `npm run security:check -- <url>` verifies the headers, CSP nonces and sign-in redirects of a deployment.
 
-```bash
-# 1. Create the database (Turso CLI: https://docs.turso.tech/cli/installation)
-turso auth login
-turso db create justshipitanon        # add --location <region> close to your Vercel region
-turso db show justshipitanon --url    # TURSO_DATABASE_URL
-turso db tokens create justshipitanon # TURSO_AUTH_TOKEN
-
-# 2. Link this folder to a Vercel project (the CLI is a dev dependency)
-npx vercel login
-npx vercel link
-
-# 3. Environment variables (each command asks for the value)
-npx vercel env add TURSO_DATABASE_URL production
-npx vercel env add TURSO_AUTH_TOKEN production
-npx vercel env add APP_URL production             # e.g. https://justshipitanon.sameeranshinde.me
-npx vercel env add TRUSTED_PROXY_HOPS production  # 1
-# plus your email keys, and Google's if you use it
-
-# 4. Deploy
-npx vercel --prod
-```
-
-`vercel.json` runs the functions in `bom1` (Mumbai) because the database is in the same region; change `regions` to the Vercel region nearest your Turso database, or every query crosses the world. The first request creates the tables. `package.json` asks for Node 22.13 or newer, which Vercel honours. To use the same data while developing, put the two Turso variables in `.env.local` too; leave them out to use a local file.
-
-### Upgrading from the studio version
-
-A database from the earlier single-studio version upgrades itself on the first start, once: the studio login becomes an ordinary developer account that owns every existing project and client, existing accounts count as confirmed, and clients still on a studio-issued temporary password are signed out and asked to choose their own through a reset link. `npm run upgrade:check` tries this on a copy of an old database. Back up first anyway.
-
-### Checklist
-
-- [ ] **Set `APP_URL`.** The server refuses to serve requests without it, rather than trust the spoofable `Host` header.
-- [ ] **Set the database:** `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, or `DATABASE_PATH` on a persistent disk.
-- [ ] **Set `TRUSTED_PROXY_HOPS=1`** if a reverse proxy or platform load balancer sits in front of the app (it almost always does). The startup log warns while it's unset.
-- [ ] **Add one email provider** (Brevo, Gmail or Resend). Without one, nobody can confirm a sign-up.
-- [ ] **Optional: Google sign-in.** Add `https://YOUR_DOMAIN/api/auth/google/callback` to the OAuth client's redirect URIs.
-- [ ] **Build and run:** `npm ci && npm run build && npm start`. Set `APP_URL` before building too: HSTS is switched on at build time when it's `https://`.
-- [ ] **Check the security headers:** `npm run security:check -- https://YOUR_DOMAIN`.
-- [ ] **Back up the database regularly.** Turso keeps point-in-time backups; a local file is yours to copy.
+**Upgrading from the studio version.** A database from the single-studio version converts itself once, on the first start: the studio login becomes a developer account that owns every existing project and client, existing accounts count as confirmed, and clients on a studio-issued temporary password are signed out and must set their own through a reset link. `npm run upgrade:check` runs this against generated databases.
 
 ## Scripts
 
@@ -230,7 +243,7 @@ src/
 ├── proxy.ts                     per-request CSP nonce
 ├── instrumentation.ts           startup checks (APP_URL, Turso on Vercel, proxy setup, email setup)
 ├── app/
-│   ├── (site)/                  home page, developer pages (d/), developer list, terms and privacy
+│   ├── (site)/                  home page, developer pages (d/), developer list, terms, privacy and refunds
 │   ├── request/                 checking and sending a project request
 │   ├── signup/  login/          sign-up (email or Google) and the one sign-in page
 │   ├── verify/  forgot/  reset/ email confirmation and password reset
@@ -243,7 +256,7 @@ src/
 │   ├── actions/                 server actions (each re-checks sign-in and ownership)
 │   └── api/
 │       ├── auth/google/         Google sign-in start and callback
-│       ├── payments/webhook/    webhook for older online payments
+│       ├── payments/webhook/    Dodo webhook: Pro subscriptions and older card payments
 │       └── schedules/           daily job and weekly Brevo key keep-alive (private Vercel schedules)
 ├── components/                  UI, including the project page and the milestone route
 └── lib/
@@ -257,6 +270,9 @@ src/
     ├── names.ts                 keeps names from passing for the site
     ├── queries.ts               reads, paging and per-developer, per-client access checks
     ├── invites.ts  tokens.ts    invite links and single-use tokens
+    ├── plans.ts subscriptions.ts  Free and Pro: limits, and Pro's status from Dodo
+    ├── reminders.ts            invoice reminders (Pro)
+    ├── dates.ts                which typed dates are accepted
     ├── profiles.ts requests.ts developer pages and project requests
     ├── reports.ts notices.ts   reports, and emails about hidden or suspended accounts
     ├── notify.ts                who gets emailed for each event
@@ -273,8 +289,8 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 **Accounts and sign-in**
 
 - No built-in accounts or default passwords. An email sign-up only becomes an account once the link sent to that address is used, so nobody can hold an address they don't own.
-- Passwords are hashed with scrypt, off the main thread, so a sign-in flood can't slow pages down. Older bcrypt hashes still work and are upgraded at the next sign-in.
-- Session tokens are random, stored hashed, and kept in httpOnly cookies. Changing a password signs out every other device.
+- Passwords are hashed with scrypt (N=16384, r=8, p=1, 16-byte salt), at most 4 at a time with a queue of 32, off the main thread, so a sign-in flood can't slow pages down. Older bcrypt hashes still work and are upgraded at the next sign-in.
+- Session tokens are 256-bit random values, stored as SHA-256 hashes and kept in `httpOnly`, `SameSite=Lax` cookies for 30 days. Changing a password signs out every other device.
 - Any account can require a code from an authenticator app (two-step sign-in).
 - Google sign-in uses the authorization-code flow with PKCE and a one-time `state` and `nonce`, and checks the ID token's issuer, audience and expiry. A Google-only account sets its first password through an emailed link, never with just a session.
 - Unknown emails and Google-only accounts take as long to fail a password check as real ones, so timing doesn't reveal which accounts exist.
@@ -305,6 +321,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 **Data**
 
 - A local database file is readable by its owner only, and text fields have length limits.
+- Dates have to exist and fall between 2000 and 2099, and a project request can't ask for a day that has passed.
 
 ## Performance
 
@@ -316,4 +333,5 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 - **TypeScript**, **Tailwind CSS 4** and **Zod**
 - **SQLite**: Node's built-in `node:sqlite` for a local file, or **Turso** through `@libsql/client`
 - **Brevo**, **Gmail** or **Resend** for email, **Google** for optional sign-in
-- **Vercel** hosting with a weekly **Vercel Schedule** for email upkeep
+- **Vercel** hosting with **Vercel Schedules**: a daily job and a weekly email key check
+- **Dodo Payments** for the Pro plan
