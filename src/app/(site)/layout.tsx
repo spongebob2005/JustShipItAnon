@@ -10,6 +10,7 @@ const nav = [
   { href: "/#how", label: "How it works" },
   { href: "/#portal", label: "Client portal" },
   { href: "/#money", label: "Getting paid" },
+  { href: "/#pricing", label: "Pricing" },
   { href: "/#faq", label: "FAQ" },
 ];
 
@@ -20,9 +21,10 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       <header className="sticky top-0 z-40 border-b-2 border-ink bg-paper/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5 sm:gap-6">
           <Logo />
-          <nav className="hidden items-center gap-6 text-sm font-semibold lg:flex">
+          {/* Just above the lg breakpoint there's room for five links on one line, not six. */}
+          <nav className="hidden items-center gap-4 whitespace-nowrap text-sm font-semibold lg:flex xl:gap-6">
             {nav.map((n) => (
-              <Link key={n.href} href={n.href} className="hover:text-signal-text">
+              <Link key={n.href} href={n.href} className={`hover:text-signal-text ${n.href === "/#portal" ? "hidden xl:inline" : ""}`}>
                 {n.label}
               </Link>
             ))}
@@ -67,6 +69,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
             <a href={`mailto:${site.email}`} className="break-all hover:text-signal-text">{site.email}</a>
             <Link href="/privacy" className="hover:text-signal-text">Privacy notice</Link>
             <Link href="/terms" className="hover:text-signal-text">Terms</Link>
+            <Link href="/refunds" className="hover:text-signal-text">Refund policy</Link>
           </div>
         </div>
         <div className="border-t border-paper/15">

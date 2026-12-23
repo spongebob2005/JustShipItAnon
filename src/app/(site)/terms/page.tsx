@@ -21,8 +21,8 @@ const priceWithPlans = (
     <p className="mt-3">
       Pro is sold by Dodo Payments, which handles the payment and tax. It renews every month until you cancel, which you can do
       any time from Account → Plan. When Pro ends, your projects and invoices stay; you just can&apos;t start or reopen a
-      project while you&apos;re at the Free limit. If the price changes, we&apos;ll email you before it applies to you. We will never take a share of
-      the money clients pay developers.
+      project while you&apos;re at the Free limit. If the price changes, we&apos;ll email you before it applies to you. See the{" "}
+      <Link href="/refunds" className="font-semibold underline hover:text-signal-text">refund policy</Link>. We will never take a share of the money clients pay developers.
     </p>
   </>
 );
@@ -99,8 +99,9 @@ const sections: { title: string; body: React.ReactNode }[] = [
     title: "Price",
     body: (
       <p>
-        {site.name} is free while we&apos;re getting started. If we add paid plans, we&apos;ll say so on the site and by email
-        before anything is charged, and nothing you already use will start costing money without your say-so. We will never
+        {site.name} is free while we&apos;re getting started. A paid plan for developers, Pro, is opening soon at {PRO_PRICE} a
+        month plus any tax, with this <Link href="/refunds" className="font-semibold underline hover:text-signal-text">refund policy</Link>. We&apos;ll email you before it opens,
+        and nothing you already use will start costing money without your say-so. We will never
         take a share of the money clients pay developers.
       </p>
     ),
@@ -133,7 +134,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
 export default function TermsPage() {
   return (
     <LegalPage
-      updated={plansEnabled() ? "22 December 2026" : "21 December 2026"}
+      updated={"23 December 2026"}
       title="Terms of"
       accent="use."
       lead={<>The rules for using {site.name}, in plain words. Questions? Email {mail}.</>}
