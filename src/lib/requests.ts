@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { homeFor } from "./auth";
 import { all, get, run, tx } from "./db";
 import { notifyRequestAnswered, notifyRequestReceived } from "./notify";
+import { VISIBLE } from "./profiles";
 import { insertProject } from "./project-create";
 import { consume, type Limit, refund } from "./rate-limit";
 import { hashToken, looksLikeToken, newToken } from "./tokens";
@@ -54,6 +55,14 @@ export async function currentDraft(userId?: number): Promise<Draft | null> {
   return mine ?? (userId ? await get<Draft>(`${DRAFT} AND d.user_id = ? ORDER BY d.expires_at DESC LIMIT 1`, now, userId) : undefined) ?? null;
 }
 
+/** Throws away the unsent brief in this browser, and any kept for this account. Never one kept for another account. */
+export async function discardDrafts(userId?: number) {
+  const jar = await cookies();
+  const me = userId ?? 0;
+  await run("DELETE FROM request_drafts WHERE user_id = ? OR (token_hash = ? AND user_id IS NULL)", me, hashToken(jar.get(DRAFT_COOKIE)?.value ?? ""));
+  jar.delete(DRAFT_COOKIE);
+}
+
 export const draftByHash = async (hash: string): Promise<Draft | null> => (await get<Draft>(`${DRAFT} AND d.token_hash = ?`, Date.now(), hash)) ?? null;
 
 /** Keeps a draft for as long as the sign-up link that will send it. */
@@ -71,7 +80,7 @@ export async function sendRequest(client: Pick<User, "id">, draft: Draft): Promi
   await expireRequests(Date.now(), client.id); // an overdue one must not block this one until the daily run
   const result = await tx(async (): Promise<{ id: number } | { error: string }> => {
     const open = await get(
-      "SELECT 1 AS ok FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND p.public = 1 AND p.taking = 1 AND u.is_developer = 1",
+      `SELECT 1 AS ok FROM developer_profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ? AND p.taking = 1 AND ${VISIBLE}`,
       draft.developer_id,
     );
     if (!open) return { error: `${draft.developer_name} isn't taking requests right now. Nothing was sent, and your text is kept for a day.` };

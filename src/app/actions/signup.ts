@@ -137,7 +137,8 @@ export async function confirmEmail(_: FormState, formData: FormData): Promise<Fo
       const draft = await draftByHash(signup.draft_hash);
       // The account stands whatever happens to the request.
       const sent = draft && (await sendRequest({ id }, draft).catch((e) => void console.error("[requests] send after sign-up failed:", e)));
-      request = sent && "id" in sent ? "&request=sent" : "&request=kept";
+      // Nothing to mention when they discarded the brief meanwhile.
+      if (draft) request = sent && "id" in sent ? "&request=sent" : "&request=kept";
     }
     redirect(`/login?confirmed=1${request}`);
   }

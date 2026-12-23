@@ -315,6 +315,39 @@ CREATE INDEX IF NOT EXISTS idx_project_requests_developer ON project_requests(de
 CREATE INDEX IF NOT EXISTS idx_project_requests_client ON project_requests(client_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_project_requests_project ON project_requests(project_id);
 
+-- Something a visitor or a developer reported about an account: its public page, or a request it sent.
+-- copy: JSON of what was reported, as it was. told_at: when the site's operator was emailed about it.
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  request_id INTEGER REFERENCES project_requests(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL,
+  reporter_email TEXT NOT NULL COLLATE NOCASE,
+  reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  copy TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  told_at INTEGER,
+  closed_at INTEGER,
+  outcome TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_report ON reports(user_id, reporter_email, COALESCE(request_id, 0)) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_reports_closed ON reports(closed_at);
+CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_id);
+CREATE INDEX IF NOT EXISTS idx_reports_request ON reports(request_id);
+
+-- Emails owed to people whose page or account was hidden, suspended or restored (notices.ts sends them).
+CREATE TABLE IF NOT EXISTS account_notices (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  reason TEXT,
+  created_at INTEGER NOT NULL,
+  sent_at INTEGER,
+  cancelled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_account_notices_user ON account_notices(user_id);
+
 -- One-off facts about this install, such as when paid plans first went live.
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
@@ -362,6 +395,11 @@ const COLUMN_MIGRATIONS: [table: string, column: string, ddl: string][] = [
   // Pro: the colour on a developer's invoices, and whether unpaid ones get reminder emails.
   ["users", "accent_color", "ALTER TABLE users ADD COLUMN accent_color TEXT"],
   ["users", "invoice_reminders", "ALTER TABLE users ADD COLUMN invoice_reminders INTEGER NOT NULL DEFAULT 0"],
+  // Set by whoever runs the site: a page its owner can't bring back, and an account that can't be used.
+  ["developer_profiles", "hidden_at", "ALTER TABLE developer_profiles ADD COLUMN hidden_at INTEGER"],
+  ["developer_profiles", "hidden_reason", "ALTER TABLE developer_profiles ADD COLUMN hidden_reason TEXT"],
+  ["users", "suspended_at", "ALTER TABLE users ADD COLUMN suspended_at INTEGER"],
+  ["users", "suspended_reason", "ALTER TABLE users ADD COLUMN suspended_reason TEXT"],
   // Clients can sign up too. Rows from before that are all developers. draft_hash: the brief to send on confirming.
   ["pending_signups", "is_developer", "ALTER TABLE pending_signups ADD COLUMN is_developer INTEGER NOT NULL DEFAULT 1"],
   ["pending_signups", "draft_hash", "ALTER TABLE pending_signups ADD COLUMN draft_hash TEXT"],

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { sendDraft } from "@/app/actions/requests";
+import { discardDraft, sendDraft } from "@/app/actions/requests";
 import { SignUpChoices } from "@/app/signup/choices";
 import { AuthFrame } from "@/components/auth-frame";
 import { BriefText } from "@/components/brief-text";
@@ -31,9 +31,9 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
       <AuthFrame title="One last step" intro={`Make a free account so ${draft.developer_name} knows who's asking and can answer you.`}>
         <BriefCard draft={draft} />
         <SignUpChoices kind="client" error={(await searchParams).error} request />
-        <p className="mt-8 border-t-2 border-line pt-5 text-sm text-ink-2">
-          Already have an account? <Link href="/login?next=/request" className="font-semibold underline underline-offset-2 hover:text-signal-text">Sign in to send it</Link>.
-        </p>
+        <div className="mt-8 border-t-2 border-line pt-5 text-sm text-ink-2">
+          Changed your mind? <Discard /> Already have an account? <Link href="/login?next=/request" className="font-semibold underline underline-offset-2 hover:text-signal-text">Sign in to send it</Link>.
+        </div>
       </AuthFrame>
     );
   }
@@ -41,7 +41,17 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
     <AuthFrame title="Ready to send?" intro={`${draft.developer_name} will see this, with your name (${user.name}) and email (${user.email}).`}>
       <BriefCard draft={draft} />
       <StatefulForm action={sendDraft} className="mt-6 grid gap-3" submit={<Submit className="btn btn-signal w-full py-3 text-base" pendingText="Sending…">Send request</Submit>} />
+      <div className="mt-6 text-sm text-ink-2">Changed your mind? <Discard /></div>
     </AuthFrame>
+  );
+}
+
+/** A button that reads as a link, inside a sentence. */
+function Discard() {
+  return (
+    <form action={discardDraft} className="inline">
+      <button className="font-semibold underline underline-offset-2 hover:text-signal-text">Discard this request</button>.
+    </form>
   );
 }
 

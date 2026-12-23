@@ -91,7 +91,15 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <li>harass anyone;</li>
           <li>get at accounts or data that aren&apos;t yours, or overload or probe the site.</li>
         </ul>
-        <p>We may suspend or close accounts that do, without notice when needed to protect others.</p>
+        <p>
+          If you see a developer page that breaks these rules, use &ldquo;Report this page&rdquo; at the bottom of it. Developers can
+          report a project request the same way. A person looks at every report.
+        </p>
+        <p>
+          We may take a page down, or suspend an account or close it, without notice when needed to protect others. We&apos;ll tell
+          you why. If you think we got it wrong, email {mail} and we&apos;ll look again. While an account is suspended, the
+          people it worked with can still see their shared projects and invoices.
+        </p>
       </>
     ),
   },

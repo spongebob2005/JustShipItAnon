@@ -152,6 +152,7 @@ export type InvoiceRow = Invoice & {
   client_email: string;
   client_id: number;
   developer_id: number;
+  developer_suspended: number;
 } & IssuerDetails;
 
 /** What a developer puts on their invoices (Account → Invoice details). Never their sign-in email. */
@@ -167,7 +168,7 @@ export type IssuerDetails = {
   payment_note: string | null;
 };
 
-const INVOICE_ROW = `SELECT i.*, p.name AS project_name, p.client_id, p.developer_id, u.name AS client_name, u.company AS client_company, u.email AS client_email,
+const INVOICE_ROW = `SELECT i.*, p.name AS project_name, p.client_id, p.developer_id, (dv.suspended_at IS NOT NULL) AS developer_suspended, u.name AS client_name, u.company AS client_company, u.email AS client_email,
                               COALESCE(dv.business_name, dv.name) AS issuer_name, dv.contact_email AS issuer_email, dv.invoice_address AS issuer_address,
                               dv.tax_id AS issuer_tax_id, dv.accent_color, dv.payment_link, dv.payment_note
                        FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = p.client_id JOIN users dv ON dv.id = p.developer_id`;

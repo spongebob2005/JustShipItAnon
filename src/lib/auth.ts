@@ -22,7 +22,18 @@ export function generatePassword() {
   return chars.match(/.{4}/g)!.join("-");
 }
 
+/** Why this browser's last sign-in was refused, for the sign-in page. */
+export const SUSPENDED_COOKIE = "jsia_suspended";
+
+/** Signs this browser in. Every way of signing in ends here, so this is also where a suspended account is refused. */
 export async function createSession(userId: number) {
+  const held = await get<{ reason: string | null }>("SELECT suspended_reason AS reason FROM users WHERE id = ? AND suspended_at IS NOT NULL", userId);
+  if (held) {
+    (await cookies()).set(SUSPENDED_COOKIE, (held.reason ?? "").slice(0, 500), {
+      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/login", maxAge: 5 * 60,
+    });
+    redirect("/login?error=suspended");
+  }
   const token = crypto.randomBytes(32).toString("base64url");
   const expires = Date.now() + SESSION_DAYS * 86_400_000;
   await run("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)", sha256(token), userId, expires);
@@ -57,7 +68,7 @@ export const getUser = cache(async (): Promise<User | null> => {
             (u.password_hash LIKE 'scrypt$%' OR u.password_hash LIKE '$2%') AS has_password,
             (u.totp_secret IS NOT NULL) AS two_step
        FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = ? AND s.expires_at > ?`,
+      WHERE s.token_hash = ? AND s.expires_at > ? AND u.suspended_at IS NULL`,
     sha256(token),
     Date.now(),
   );

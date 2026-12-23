@@ -10,6 +10,7 @@ import { ago, day, requestStatus } from "@/lib/format";
 import { atLimit, planOf } from "@/lib/plans";
 import { profileOf } from "@/lib/profiles";
 import { requestsFor } from "@/lib/requests";
+import { ReportRequest } from "./report-request";
 
 export const metadata: Metadata = { title: "Requests" };
 
@@ -50,6 +51,7 @@ export default async function RequestsPage() {
                       </label>
                     </StatefulForm>
                   </details>
+                  <ReportRequest id={r.id} />
                 </div>
               </li>
             ))}
@@ -63,6 +65,7 @@ export default async function RequestsPage() {
                   <div className="min-w-0 [overflow-wrap:anywhere]">
                     <p className="font-semibold">{r.project_id ? <Link href={`/studio/projects/${r.project_id}`} className="underline underline-offset-2">{r.name}</Link> : r.name}</p>
                     <p className="text-muted">{r.client_name} · {ago(r.created_at)}</p>
+                    <div className="mt-1"><ReportRequest id={r.id} /></div>
                   </div>
                   <Badge tone={requestStatus[r.status].tone}>{requestStatus[r.status].label}</Badge>
                 </li>

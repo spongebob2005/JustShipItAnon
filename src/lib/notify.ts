@@ -5,10 +5,12 @@
  * Each project's emails go between its client and its developer.
  */
 import { EMAIL_DAILY_LIMIT, EMAIL_WARN_AT } from "./email-volume";
+import { site } from "@/content/site";
 import { appUrl } from "./config";
 import { get } from "./db";
 import { queueEmails, renderEmail, sendEmail, type EmailMessage } from "./email";
 import { day, invoiceCode, money, projectCode } from "./format";
+import type { NoticeKind } from "./notices";
 import type { Invoice } from "./types";
 
 type ProjectInfo = {
@@ -96,7 +98,7 @@ export async function notifyRequestAnswered(requestId: number, wait = false) {
   const said = {
     accepted: { heading: "Your request was accepted", body: `${r.developer_name} accepted "${r.name}". It has its own page now, where you can follow the work, send messages and find invoices.` },
     declined: { heading: "Your request was declined", body: `${r.developer_name} can't take on "${r.name}". Your brief is kept, so you can send it to another developer.` },
-    expired: { heading: "Your request ran out of time", body: `${r.developer_name} didn't answer "${r.name}" within 14 days. Your brief is kept, so you can send it to another developer.` },
+    expired: { heading: "Your request ran out of time", body: `${r.developer_name} didn't answer "${r.name}" in time. Your brief is kept, so you can send it to another developer.` },
   }[r.status];
   if (!said) return;
   const email = renderEmail({
@@ -304,6 +306,58 @@ export async function notifyDoubleSubscription(userId: number, subscriptionId: s
       }),
     );
   }
+}
+
+/** Someone reported a page or a request. Only the first about an account is emailed (reports.ts). */
+export async function notifyReport(reportId: number) {
+  const r = await get<{ reason: string; details: string; request_id: number | null; copy: string; user_id: number }>(
+    "SELECT reason, details, request_id, copy, user_id FROM reports WHERE id = ?", reportId,
+  );
+  if (!r) return;
+  const { name, handle } = JSON.parse(r.copy) as { name: string; handle?: string };
+  const what = r.request_id ? `the project request "${name}" from account ${r.user_id}` : `${name}'s page, /d/${handle}`;
+  queueEmails(
+    operatorRecipients().map((to) =>
+      renderEmail({
+        to,
+        subject: r.request_id ? "A project request was reported" : `A page was reported: /d/${handle}`,
+        heading: r.request_id ? "A project request was reported" : "A page was reported",
+        paragraphs: [`Someone reported ${what}. Reason given: ${r.reason}.`, "Until this report is closed, more reports about the same account won't be emailed."],
+        quote: r.details || null,
+      }),
+    ),
+  );
+}
+
+/** Reports past the day's email limit, together in one email. */
+export async function notifyReportsWaiting(count: number) {
+  for (const to of operatorRecipients()) {
+    const heading = `${count} report${count === 1 ? "" : "s"} waiting`;
+    await sendEmail(renderEmail({ to, subject: heading, heading, paragraphs: [`${heading} that you haven't had an email about.`] }));
+  }
+}
+
+/** Tells someone their page or account was hidden, suspended or restored, and how to reply. */
+export async function sendAccountNotice(userId: number, kind: NoticeKind, reason: string | null) {
+  const u = await get<{ name: string; email: string }>("SELECT name, email FROM users WHERE id = ?", userId);
+  if (!u) return;
+  const said = {
+    page_hidden: { heading: "Your public page was taken down", body: "Your JustShipItAnon page is offline and can't be switched back on for now. Your projects and clients aren't affected." },
+    page_restored: { heading: "Your public page is back", body: "Your JustShipItAnon page can be seen again, if you have it switched on." },
+    suspended: { heading: "Your account is suspended", body: "You can't sign in to JustShipItAnon for now, and your public page is offline. People you work with can still see your shared projects and invoices." },
+    restored: { heading: "Your account is back", body: "You can sign in to JustShipItAnon again." },
+  }[kind];
+  if (!said) return;
+  const down = kind === "page_hidden" || kind === "suspended";
+  const email = renderEmail({
+    to: u.email,
+    subject: said.heading,
+    heading: said.heading,
+    paragraphs: [`Hi ${firstName(u.name)},`, said.body, ...(down ? [`If you think this is a mistake, write to ${site.email}.`] : [])],
+    quote: down ? reason : null,
+    replyTo: { email: site.email, name: site.name },
+  });
+  await sendEmail({ ...email, evenIfSuspended: true });
 }
 
 /** The site is close to the most emails its free plan sends in a day (see email-volume.ts). */

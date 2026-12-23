@@ -43,6 +43,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <Link href="/account" className="underline">Account → Invoice details</Link>.
         </p>
       )}
+      {isClient && unpaid && Boolean(inv.developer_suspended) && (
+        <p role="alert" className="mx-auto mb-6 max-w-3xl border-2 border-bad bg-card px-4 py-3 text-sm font-semibold text-bad">
+          This developer&apos;s account is suspended. Check with them before you pay.
+        </p>
+      )}
       <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-6 sm:p-12 print:border-0" style={accent ? { borderTop: `10px solid ${accent}` } : undefined}>
         <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-ink pb-8">
           <div className="min-w-0">

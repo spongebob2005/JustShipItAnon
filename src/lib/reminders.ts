@@ -21,7 +21,7 @@ export async function sendInvoiceReminders(now = Date.now()): Promise<number> {
   const due = await all<{ id: number; due_date: string; reminder_stage: number }>(
     `SELECT i.id, i.due_date, i.reminder_stage
        FROM invoices i JOIN projects p ON p.id = i.project_id JOIN users dv ON dv.id = p.developer_id
-      WHERE i.status = 'sent' AND i.due_date <= ? AND i.reminder_stage < ? AND i.created_at < ? AND dv.invoice_reminders = 1
+      WHERE i.status = 'sent' AND i.due_date <= ? AND i.reminder_stage < ? AND i.created_at < ? AND dv.invoice_reminders = 1 AND dv.suspended_at IS NULL
         AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = dv.id AND s.status IN ${PRO_STATUSES})
       ORDER BY i.due_date DESC`,
     today, REMINDER_DAYS[REMINDER_DAYS.length - 1], now - DAY,

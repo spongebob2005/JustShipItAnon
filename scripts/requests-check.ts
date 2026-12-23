@@ -71,7 +71,7 @@ const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) 
 type Reply = { status: number; text: string; redirect: string; error: string; message: string };
 /** The page each form is on. Next forwards an action posted elsewhere, and drops any cookie it sets. */
 const FORM_PAGE: Record<string, string> = {
-  saveBrief: "/d/asha/request", sendDraft: "/request", saveProfile: "/studio/profile", withdrawRequest: "/portal", login: "/login", signUp: "/signup", confirmEmail: "/verify",
+  saveBrief: "/d/asha/request", sendDraft: "/request", saveProfile: "/studio/profile", withdrawRequest: "/portal", discardDraft: "/request", reportPage: "/login", reportRequest: "/studio/requests", login: "/login", signUp: "/signup", confirmEmail: "/verify",
 };
 /** Calls a (prevState, formData) server action as the browser does; `plain` for (formData) actions. */
 async function act(name: string, fields: Record<string, string | number>, jar = new Jar(), o: { ip?: string; plain?: boolean } = {}): Promise<Reply> {
@@ -152,7 +152,7 @@ type Who = { id: number; jar: Jar; email: string; name: string };
 
 async function main() {
   // Before anything that opens the database is loaded: it reads its path once.
-  Object.assign(process.env, { DATABASE_PATH: DB_PATH, TURSO_DATABASE_URL: "", APP_URL: BASE, RESEND_API_KEY: "", BREVO_API_KEY: "", GMAIL_ADDRESS: "" });
+  Object.assign(process.env, { OPERATOR_EMAIL: ENV.OPERATOR_EMAIL, DATABASE_PATH: DB_PATH, TURSO_DATABASE_URL: "", APP_URL: BASE, RESEND_API_KEY: "", BREVO_API_KEY: "", GMAIL_ADDRESS: "" });
   const { handleError } = await import("../src/lib/profiles");
   await start(ENV);
   await page("/portal", new Jar("nobody")); // the first query creates the tables
@@ -552,7 +552,7 @@ async function main() {
   check((await page("/portal", slow.jar)).seen.includes("No answer in time"), "an overdue request shows as unanswered before the daily run");
   r = await ask(slow, { handle: ella.handle });
   check(waiting(slow) === 1 && row(slow.request).status === "expired", "and doesn't block a new one", r.error);
-  check((await settled(() => mails(slow.email), 1)) === 1 && /14 days/.test(lastMail(slow.email)), "its client is told once", mails(slow.email));
+  check((await settled(() => mails(slow.email), 1)) === 1 && /in time/.test(lastMail(slow.email)), "its client is told once", mails(slow.email));
   const slow2 = await asked(finn);
   exec("UPDATE project_requests SET expires_at = ? WHERE id = ?", Date.now() - 1, slow2.request);
   const lib = await import("../src/lib/requests");
@@ -584,8 +584,132 @@ async function main() {
     check(words[p].length > 200 && !found, `${p} doesn't call the site something it isn't`, found);
   }
   check(/your (own )?page/i.test(words["/"]) && /developer's page or/.test(words["/"]), "the home page says developers get a page and how clients join");
-  check(words["/terms"].includes("don't check or recommend") && words["/terms"].includes("take a page down"), "the terms cover developer pages");
-  check(words["/privacy"].includes("24 hours") && /anyone with the link/.test(words["/privacy"]) && /name, email/.test(words["/privacy"]), "the privacy notice covers pages, requests and unsent briefs");
+  check(words["/terms"].includes("don't check or recommend") && words["/terms"].includes("take a page down") && /suspend an account/.test(words["/terms"]) && /Report this page/.test(words["/terms"]), "the terms cover developer pages, reports and suspension");
+  check(words["/privacy"].includes("24 hours") && /anyone with the link/.test(words["/privacy"]) && /name, email/.test(words["/privacy"]) && /12 months/.test(words["/privacy"]), "the privacy notice covers pages, requests, unsent briefs and reports");
+
+  /* ================================================================ */
+  section("Reports");
+  const OPERATOR = "operator@requests.test";
+  const reportsOf = (who: { id: number }) => n("SELECT COUNT(*) n FROM reports WHERE user_id = ?", who.id);
+  const REPORT = { reason: "scam", details: "Asked me to pay before any work.", email: "visitor@out.test" };
+  const report = (handle: string, over: Record<string, string> = {}, ip?: string) => act("reportPage", { ...REPORT, handle, ...over }, new Jar(), { ip });
+  const gus = await publicDev();
+  check((await page(`/d/${gus.handle}`)).text.includes(`/d/${gus.handle}/report`) && (await page(`/d/${gus.handle}/report`)).seen.includes("Report"), "a developer page links to its report form");
+  check((await page("/d/nobody-here/report")).status === 404, "a page that doesn't exist can't be reported");
+  for (const [what, over] of Object.entries({ "an unknown reason": { reason: "boring" }, "9 characters": { details: "x".repeat(9) }, "2001 characters": { details: "x".repeat(2001) }, "a bad email": { email: "nope" }, "a missing page": { handle: "nobody-here" } } as Record<string, Record<string, string>>)) {
+    r = await report(gus.handle, over);
+    check(Boolean(ACTION.reportPage) && Boolean(r.error) && reportsOf(gus) === 0, `a report with ${what} is refused`, r.error || r.message);
+  }
+  const mailed = mails(OPERATOR);
+  const thanks = (await report(gus.handle)).message;
+  check(/look at it/.test(thanks) && reportsOf(gus) === 1, "a report is stored", thanks);
+  await save(gus, { handle: gus.handle, headline: "Nothing to see" });
+  check(String(one<{ copy: string } | undefined>("SELECT copy FROM reports WHERE user_id = ?", gus.id)?.copy).includes("Web apps in Next.js"), "with the page as it was, whatever its owner changes later");
+  const copies = await Promise.all(Array.from({ length: 12 }, () => report(gus.handle, { email: "VISITOR@out.test" })));
+  check(reportsOf(gus) === 1 && copies.every((x) => x.message === thanks), "the same person reporting again gets the same reply and adds nothing", reportsOf(gus));
+  await report(gus.handle, { email: "second@out.test" });
+  check(reportsOf(gus) === 2 && (await settled(() => mails(OPERATOR), mailed + 1)) === mailed + 1 && lastMail(OPERATOR).includes(gus.handle), "the operator is told once per account", mails(OPERATOR) - mailed);
+  check(mails(gus.email) === 0 && !/report/i.test((await page("/studio", gus.jar)).seen), "and its owner isn't told");
+  const five: string[] = [];
+  for (let i = 0; i < 6; i++) five.push((await report(gus.handle, { email: `ip${i}@out.test` }, "203.0.113.9")).error);
+  check(five.slice(0, 5).every((e) => !e) && Boolean(five[5]), "one address can send 5 an hour", five.join("|"));
+    for (let i = 0; i < 11; i++) {
+    const d = await publicDev();
+    await report(d.handle);
+  }
+  check((await settled(() => mails(OPERATOR), mailed + 10)) === mailed + 10, "at most 10 report emails a day", mails(OPERATOR) - mailed);
+  const { dailyReports } = await import("../src/lib/reports");
+  await Promise.all([dailyReports(), dailyReports()]);
+  await dailyReports();
+  check(mails(OPERATOR) === mailed + 11 && /2 reports/.test(lastMail(OPERATOR)), "the daily run mentions the rest, once", `${mails(OPERATOR) - mailed} ${lastMail(OPERATOR).slice(0, 80)}`);
+
+  const spammer = await asked(gus, { name: "Buy followers" });
+  r = await act("reportRequest", { id: spammer.request, reason: "spam", details: "" }, finn.jar);
+  check(Boolean(r.error) && reportsOf(spammer) === 0, "a developer can't report someone else's request", r.error);
+  r = await act("reportRequest", { id: spammer.request, reason: "spam", details: "" }, gus.jar);
+  check(reportsOf(spammer) === 1 && row(spammer.request).status === "waiting" && one<{ copy: string }>("SELECT copy FROM reports WHERE user_id = ?", spammer.id).copy.includes("Buy followers"), "but can report their own, which doesn't answer it", r.error);
+
+  /* ================================================================ */
+  section("Hidden pages and suspended accounts");
+  const hana = await publicDev();
+  const waiting1 = user("Writes Early", false);
+  await brief(waiting1.jar, { handle: hana.handle });
+  const hanasClient = await asked(hana);
+  await act("acceptRequest", { id: hanasClient.request }, hana.jar);
+  const hide = (who: { id: number }, reason: string | null) => exec("UPDATE developer_profiles SET hidden_at = ?, hidden_reason = ? WHERE user_id = ?", reason && Date.now(), reason, who.id);
+  hide(hana, "Uses another company's name.");
+  const gone = await page(`/d/${hana.handle}`);
+  const missing = await page("/d/nobody-here");
+  check(gone.status === 404 && gone.seen === missing.seen, "a hidden page looks like one that doesn't exist", gone.status);
+  check((await page(`/d/${hana.handle}/request`)).status === 404 && (await page(`/d/${hana.handle}/report`)).status === 404, "and so do its forms");
+  r = await send(waiting1.jar);
+  check(Boolean(r.error) && waiting(waiting1) === 0, "an unsent brief to it can't be sent", r.error);
+  await save(hana, { handle: hana.handle });
+  check((await page(`/d/${hana.handle}`)).status === 404, "its owner can't bring it back by saving");
+  const told = await page("/studio/profile", hana.jar);
+  check(told.seen.includes("Uses another company's name.") && told.seen.includes("justshipitanon-support@"), "but sees why, and who to write to");
+  check((await page("/studio", hana.jar)).seen.includes("Booking site"), "and keeps their projects");
+  hide(hana, null);
+  check((await page(`/d/${hana.handle}`)).status === 200, "restoring brings it back");
+
+  const suspend = (who: { id: number }, reason: string | null) => exec("UPDATE users SET suspended_at = ?, suspended_reason = ? WHERE id = ?", reason && Date.now(), reason, who.id);
+  const hanaPid = Number(one("SELECT id FROM projects WHERE developer_id = ?", hana.id)?.id);
+  await act("createInvoice", { project_id: hanaPid, title: "Deposit", amount: "100", send: "on" }, hana.jar, { plain: true });
+  const invoice = n("SELECT id n FROM invoices WHERE project_id = ?", hanaPid);
+  const invite = crypto.randomBytes(32).toString("base64url");
+  exec("INSERT INTO invites (token_hash, developer_id, email, name, created_at, expires_at) VALUES (?, ?, 'invitee@requests.test', 'Invitee', ?, ?)", crypto.createHash("sha256").update(invite).digest("hex"), hana.id, Date.now(), Date.now() + DAY);
+  check((await page(`/invite/${invite}`)).seen.includes("Create my account"), "(an invite works before)");
+  check(!(await page(`/invoices/${invoice}`, hanasClient.jar)).seen.includes("suspended"), "(an invoice shows no warning before)");
+  suspend(hana, "Took money and vanished.");
+  check((await page("/studio", hana.jar)).location === "/login", "suspending ends sessions that were already open");
+  const hanaMails = mails(hana.email);
+  let back2 = await signIn(hana.email);
+  check(back2.to === "/login?error=suspended" && !back2.jar.c.jsia_session, "the right password doesn't sign in", back2.to || back2.error);
+  const why = await page("/login?error=suspended", back2.jar);
+  check(why.seen.includes("Took money and vanished.") && why.seen.includes("justshipitanon-support@"), "and says why, and who to write to");
+  check(!(await page("/login?error=suspended")).seen.includes("vanished"), "but only to them");
+  r = await act("login", { email: hana.email, password: "wrong-pass-123", next: "" }, new Jar());
+  check(!/suspend/i.test(r.error) && Boolean(r.error), "a wrong password reveals nothing", r.error);
+  const viaG = await viaGoogle("/api/auth/google", { email: hana.email });
+  check(viaG.location === "/login?error=suspended" && !viaG.jar.c.jsia_session, "nor does Google sign in", viaG.location);
+  check((await page(`/d/${hana.handle}`)).status === 404 && (await page(`/invite/${invite}`)).seen.includes("Invite not valid"), "their page and invites stop working");
+  const inv = await page(`/invoices/${invoice}`, hanasClient.jar);
+  check(inv.status === 200 && inv.seen.includes("Check with them before you pay"), "their client still sees the invoice, with a warning", inv.status);
+  await act("postMessage", { project_id: hanaPid, body: "Are you there?" }, hanasClient.jar);
+  await new Promise((ok) => setTimeout(ok, 400));
+  check(n("SELECT COUNT(*) n FROM messages WHERE project_id = ?", hanaPid) === 1 && mails(hana.email) === hanaMails, "and can write, but no project emails go to a suspended account", mails(hana.email) - hanaMails);
+  suspend(hana, null);
+  back2 = await signIn(hana.email);
+  check(back2.to === "/studio" && (await page(`/d/${hana.handle}`)).status === 200, "restoring gives it all back", back2.to || back2.error);
+
+  /* ================================================================ */
+  section("Notices and discarding");
+  const notice = (who: { id: number }, kind: string, over: { sent?: number; cancelled?: number } = {}) =>
+    exec("INSERT INTO account_notices (user_id, kind, reason, created_at, sent_at, cancelled_at) VALUES (?, ?, 'Because of X.', ?, ?, ?)", who.id, kind, Date.now(), over.sent ?? null, over.cancelled ?? null);
+  const ivy = user("Ivy Noticed", true);
+  suspend(ivy, "Because of X.");
+  notice(ivy, "suspended");
+  notice(ivy, "page_hidden", { cancelled: 1 });
+  const { sendNotices } = await import("../src/lib/notices");
+  await Promise.all([sendNotices(), sendNotices()]);
+  await sendNotices();
+  check(mails(ivy.email) === 1 && lastMail(ivy.email).includes("Because of X.") && lastMail(ivy.email).includes("justshipitanon-support@"), "a suspended person is emailed the reason once, cancelled notices never", mails(ivy.email));
+  exec("UPDATE reports SET closed_at = ? WHERE user_id = ?", Date.now() - 366 * DAY, gus.id);
+  exec("UPDATE reports SET created_at = ? WHERE user_id = ?", Date.now() - 400 * DAY, spammer.id);
+  await dailyReports();
+  check(reportsOf(gus) === 0 && reportsOf(spammer) === 1, "reports closed over a year ago are deleted, open ones kept");
+
+  const jo = user("Jo Undecided", false);
+  await brief(jo.jar, { handle: finn.handle });
+  const mine = () => n("SELECT COUNT(*) n FROM request_drafts WHERE user_id = ?", jo.id);
+  const visitor = new Jar();
+  await brief(visitor, { handle: finn.handle });
+  const all1 = unsentNow();
+  await act("discardDraft", {}, visitor, { plain: true });
+  check(Boolean(ACTION.discardDraft) && unsentNow() === all1 - 1 && mine() === 1 && !visitor.c.jsia_draft, "a visitor can discard their brief, and nobody else's", `${unsentNow()} of ${all1}`);
+  check(/Discard/.test((await page("/request", jo.jar)).seen) && /Discard/.test((await page("/portal", jo.jar)).seen), "both pages that mention an unsent brief offer it");
+  await act("discardDraft", {}, new Jar(jo.jar.c.jsia_session), { plain: true });
+  check(mine() === 0 && !(await page("/portal", jo.jar)).seen.includes("isn't sent yet"), "a client can too, from any device");
 
   /* ================================================================ */
   section("The developer list");
