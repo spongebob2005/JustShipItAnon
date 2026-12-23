@@ -10,6 +10,7 @@
     "security:check": "tsx scripts/security-check.ts",
     "security:attack": "next build && tsx scripts/security-attack.ts",
     "plans:check": "next build && tsx scripts/plans-check.ts",
+    "requests:check": "next build && tsx scripts/requests-check.ts",
     "stress": "next build && tsx scripts/stress-test.ts",
     "upgrade:check": "tsx scripts/upgrade-check.ts"
   },

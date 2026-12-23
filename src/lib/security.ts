@@ -85,3 +85,13 @@ export function safeRedirectPath(next: unknown, fallback: string): string {
     return fallback;
   }
 }
+
+/** Only plain https links: no javascript:, data: or http: links on pages people trust. */
+export function isHttpsUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}

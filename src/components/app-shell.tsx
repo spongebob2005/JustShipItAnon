@@ -16,6 +16,7 @@ async function navFor(user: User, area: Area): Promise<NavItem[]> {
       { href: "/studio/projects/new", label: "New project" },
       { href: "/studio/clients", label: "Clients" },
       { href: "/studio/invoices", label: "Invoices" },
+      { href: "/studio/profile", label: "Profile" },
       { href: "/account", label: "Account", wideOnly: true },
     ];
   }

@@ -255,6 +255,30 @@ CREATE TABLE IF NOT EXISTS project_templates (
 );
 CREATE INDEX IF NOT EXISTS idx_project_templates_developer ON project_templates(developer_id);
 
+-- A developer's public page (/d/<handle>). skills: one per line. links: JSON [{title,url}].
+CREATE TABLE IF NOT EXISTS developer_profiles (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  handle TEXT UNIQUE COLLATE NOCASE,
+  headline TEXT,
+  about TEXT,
+  skills TEXT NOT NULL DEFAULT '',
+  from_cents INTEGER,
+  links TEXT NOT NULL DEFAULT '[]',
+  taking INTEGER NOT NULL DEFAULT 1,
+  public INTEGER NOT NULL DEFAULT 0,
+  public_since INTEGER,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_developer_profiles_public ON developer_profiles(public, taking, public_since);
+
+-- Every handle an account has ever used. An old one keeps forwarding to the new one and stays that
+-- account's, so nobody can take over a link that was already shared.
+CREATE TABLE IF NOT EXISTS profile_handles (
+  handle TEXT PRIMARY KEY COLLATE NOCASE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+
 -- One-off facts about this install, such as when paid plans first went live.
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,

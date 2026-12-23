@@ -9,6 +9,7 @@ import { queueEmails, renderEmail } from "@/lib/email";
 import { mentionsPlatform, PLATFORM_NAME_ERROR, plainName } from "@/lib/names";
 import { checkCurrentPassword, hasPassword } from "@/lib/password-check";
 import { consume, type Limit, waitMessage } from "@/lib/rate-limit";
+import { isHttpsUrl } from "@/lib/security";
 import { hashToken, looksLikeToken, newToken } from "@/lib/tokens";
 import type { FormState } from "@/lib/types";
 
@@ -35,16 +36,6 @@ const Details = z.object({
   ]),
   payment_note: optional(1000, "Payment instructions"),
 });
-
-/** Only plain https links: no javascript:, data: or http: links on a page clients trust with money. */
-function isHttpsUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && Boolean(url.hostname) && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}
 
 const FIELDS = ["business_name", "contact_email", "invoice_address", "tax_id", "payment_link", "payment_note"] as const;
 
