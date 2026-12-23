@@ -678,6 +678,10 @@ async function main() {
   await act("postMessage", { project_id: hanaPid, body: "Are you there?" }, hanasClient.jar);
   await new Promise((ok) => setTimeout(ok, 400));
   check(n("SELECT COUNT(*) n FROM messages WHERE project_id = ?", hanaPid) === 1 && mails(hana.email) === hanaMails, "and can write, but no project emails go to a suspended account", mails(hana.email) - hanaMails);
+  await act("requestPasswordReset", { email: hana.email }, new Jar());
+  check((await settled(() => mails(hana.email), hanaMails + 1)) === hanaMails + 1, "but a password reset still arrives", mails(hana.email) - hanaMails);
+  await act("signUp", { name: "Hana Again", email: hana.email, password: "Another-pass-123", terms: "on" }, new Jar());
+  check((await settled(() => mails(hana.email), hanaMails + 2)) === hanaMails + 2, "and so does the note that the address already has an account", mails(hana.email) - hanaMails);
   suspend(hana, null);
   back2 = await signIn(hana.email);
   check(back2.to === "/studio" && (await page(`/d/${hana.handle}`)).status === 200, "restoring gives it all back", back2.to || back2.error);

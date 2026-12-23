@@ -48,7 +48,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           This developer&apos;s account is suspended. Check with them before you pay.
         </p>
       )}
-      <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-6 sm:p-12 print:border-0" style={accent ? { borderTop: `10px solid ${accent}` } : undefined}>
+      <article className="mx-auto max-w-3xl border-2 border-ink bg-card p-6 [overflow-wrap:anywhere] sm:p-12 print:border-0" style={accent ? { borderTop: `10px solid ${accent}` } : undefined}>
         <header className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-ink pb-8">
           <div className="min-w-0">
             <p className="label">From</p>

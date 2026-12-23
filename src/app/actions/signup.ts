@@ -80,8 +80,8 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
   // Taken. Nothing about that account changes; its owner gets a note (or a new link, if they never confirmed).
   if (!existing.email_verified_at) await sendVerifyLink(existing);
   else {
-    await sendEmail(
-      renderEmail({
+    await sendEmail({
+      ...renderEmail({
         to: existing.email,
         subject: "You already have a JustShipItAnon account",
         heading: "You already have an account",
@@ -92,7 +92,8 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
         ],
         cta: { label: "Sign in", url: `${await appUrl()}/login` },
       }),
-    );
+      evenIfSuspended: true,
+    });
   }
   return { ok: true, message: CHECK_INBOX };
 }
