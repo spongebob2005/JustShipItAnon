@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { homeFor } from "./auth";
-import { get, run, tx } from "./db";
-import { notifyRequestReceived } from "./notify";
+import { all, get, run, tx } from "./db";
+import { notifyRequestAnswered, notifyRequestReceived } from "./notify";
+import { insertProject } from "./project-create";
 import { consume, type Limit, refund } from "./rate-limit";
 import { hashToken, looksLikeToken, newToken } from "./tokens";
 import type { User } from "./types";
@@ -96,3 +97,82 @@ export async function sendRequest(client: Pick<User, "id">, draft: Draft): Promi
 }
 
 const ALREADY_WAITING = "You already have a request waiting for an answer. Withdraw it on your portal page to send this one.";
+
+/* ---------------- answering ---------------- */
+
+export type RequestStatus = "waiting" | "accepted" | "declined" | "withdrawn" | "expired";
+export type RequestRow = Brief & {
+  id: number;
+  client_id: number;
+  developer_id: number;
+  status: RequestStatus;
+  note: string | null;
+  project_id: number | null;
+  created_at: number;
+  expires_at: number;
+  client_name: string;
+  client_email: string;
+  developer_name: string;
+};
+
+/** Reads requests with both names. One past its date counts as expired even before the daily run marks it. */
+const REQUESTS = `SELECT * FROM (
+  SELECT r.id, r.client_id, r.developer_id, r.name, r.details, r.budget_cents, r.due_date, r.note, r.project_id, r.created_at, r.expires_at,
+         CASE WHEN r.status = 'waiting' AND r.expires_at <= ? THEN 'expired' ELSE r.status END AS status,
+         u.name AS client_name, u.email AS client_email, COALESCE(dv.business_name, dv.name) AS developer_name
+    FROM project_requests r JOIN users u ON u.id = r.client_id JOIN users dv ON dv.id = r.developer_id)`;
+
+/** A developer's requests: the waiting ones (oldest first), and the latest others. */
+export async function requestsFor(developerId: number): Promise<{ waiting: RequestRow[]; answered: RequestRow[] }> {
+  const now = Date.now();
+  const [waiting, answered] = await Promise.all([
+    all<RequestRow>(`${REQUESTS} WHERE developer_id = ? AND status = 'waiting' ORDER BY created_at LIMIT 100`, now, developerId),
+    all<RequestRow>(`${REQUESTS} WHERE developer_id = ? AND status <> 'waiting' ORDER BY created_at DESC LIMIT 50`, now, developerId),
+  ]);
+  return { waiting, answered };
+}
+
+const GONE = "This request was already answered, was withdrawn or has expired.";
+const NO_ROOM = "Your Free plan already has 2 active projects. Ship one, put it on hold or upgrade to Pro, then accept this. It stays here until it expires.";
+
+/** Accepts a request: its client becomes this developer's client and its brief a project. All of it or nothing. */
+export async function accept(requestId: number, developerId: number): Promise<{ projectId: number } | { error: string }> {
+  class NoRoom extends Error {}
+  try {
+    const projectId = await tx(async () => {
+      const now = Date.now();
+      // Only one click gets to change it from waiting, so a request makes at most one project.
+      const { changes } = await run(
+        "UPDATE project_requests SET status = 'accepted', answered_at = ? WHERE id = ? AND developer_id = ? AND status = 'waiting' AND expires_at > ?",
+        now, requestId, developerId, now,
+      );
+      if (!changes) return null;
+      const r = (await get<Brief & { client_id: number }>("SELECT client_id, name, details, budget_cents, due_date FROM project_requests WHERE id = ?", requestId))!;
+      await run("INSERT INTO developer_clients (developer_id, client_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", developerId, r.client_id, now);
+      const id = await insertProject({
+        developerId, clientId: r.client_id, name: r.name, summary: r.details, status: "intake",
+        budgetCents: r.budget_cents, startDate: null, dueDate: r.due_date, milestones: [],
+      });
+      if (id === null) throw new NoRoom(); // rolls everything back: still waiting, no client link
+      await run("UPDATE project_requests SET project_id = ? WHERE id = ?", id, requestId);
+      return id;
+    });
+    if (projectId === null) return { error: GONE };
+    await notifyRequestAnswered(requestId);
+    return { projectId };
+  } catch (e) {
+    if (e instanceof NoRoom) return { error: NO_ROOM };
+    throw e;
+  }
+}
+
+export async function decline(requestId: number, developerId: number, note: string): Promise<{ ok: true } | { error: string }> {
+  const now = Date.now();
+  const { changes } = await run(
+    "UPDATE project_requests SET status = 'declined', note = ?, answered_at = ? WHERE id = ? AND developer_id = ? AND status = 'waiting' AND expires_at > ?",
+    note || null, now, requestId, developerId, now,
+  );
+  if (!changes) return { error: GONE };
+  await notifyRequestAnswered(requestId);
+  return { ok: true };
+}

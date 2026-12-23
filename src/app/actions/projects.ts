@@ -9,6 +9,7 @@ import { canAccessProject, isClientOf, logActivity, ownedProject, ownedProjectOf
 import { INVOICE_STATUSES, PROJECT_STATUSES, type Deliverable, type FormState, type Invoice, type Milestone, type Project } from "@/lib/types";
 import { paymentLocked, projectStatus } from "@/lib/format";
 import { canActivate, isActive } from "@/lib/plans";
+import { insertProject } from "@/lib/project-create";
 import { consume, type Limit } from "@/lib/rate-limit";
 import { notifyDeliverableReviewed, notifyDeliverableShipped, notifyInvoicePaid, notifyInvoiceSent, notifyMessage } from "@/lib/notify";
 
@@ -56,27 +57,14 @@ export async function createProject(formData: FormData) {
   const d = ProjectInput.parse(Object.fromEntries(formData));
   // Only for one of this developer's own clients (people who accepted their invite).
   if (!(await isClientOf(d.client_id, dev.id))) throw new Error("Pick one of your clients.");
-  const now = Date.now();
   // Optional starter milestones, one per line.
-  const lines = String(formData.get("milestones") ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 30);
-
-  const id = await tx(async () => {
-    // Inside the transaction, so several creates at once can't all see a free slot.
-    if (isActive(d.status) && !(await canActivate(dev.id))) return null;
-    // The id is the JSI- number: one past the highest ever used, deleted projects included, so a
-    // number (and any old email linking to it) never points at a different project.
-    const { id } = await run(
-      `INSERT INTO projects (id, name, summary, client_id, developer_id, status, budget_cents, start_date, due_date, created_at, updated_at)
-       VALUES (MAX((SELECT COALESCE(MAX(id), 0) FROM projects), (SELECT COALESCE(MAX(last_id), 0) FROM id_high_water WHERE name = 'projects')) + 1,
-               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      d.name, d.summary || null, d.client_id, dev.id, d.status, toCents(formData.get("budget")), d.start_date ?? null, d.due_date ?? null, now, now,
-    );
-    for (const [i, title] of lines.entries()) {
-      await run("INSERT INTO milestones (project_id, title, position, created_at) VALUES (?, ?, ?, ?)", id, title.slice(0, 200), i, now);
-    }
-    await logActivity(id, dev.id, "Project created");
-    return id;
-  });
+  const milestones = String(formData.get("milestones") ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 30);
+  const id = await tx(() =>
+    insertProject({
+      developerId: dev.id, clientId: d.client_id, name: d.name, summary: d.summary || null, status: d.status,
+      budgetCents: toCents(formData.get("budget")), startDate: d.start_date ?? null, dueDate: d.due_date ?? null, milestones,
+    }),
+  );
   // The page only offers "on hold" and "shipped" at the limit, so this is a second tab or a hand-made request.
   if (id === null) redirect(`/studio/projects/new?limit=1&client=${d.client_id}`);
   revalidatePath("/studio");

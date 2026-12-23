@@ -3,9 +3,9 @@ import Link from "next/link";
 import { sendDraft } from "@/app/actions/requests";
 import { SignUpChoices } from "@/app/signup/choices";
 import { AuthFrame } from "@/components/auth-frame";
+import { BriefText } from "@/components/brief-text";
 import { StatefulForm, Submit } from "@/components/forms";
 import { getUser, requireUser } from "@/lib/auth";
-import { day, money } from "@/lib/format";
 import { currentDraft, type Draft } from "@/lib/requests";
 
 export const metadata: Metadata = { title: "Your request", robots: { index: false } };
@@ -46,15 +46,5 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
 }
 
 function BriefCard({ draft }: { draft: Draft }) {
-  return (
-    <div className="card mt-6 p-4 text-sm [overflow-wrap:anywhere]">
-      <p className="text-base font-bold">{draft.name}</p>
-      <p className="mt-2 max-h-60 overflow-y-auto whitespace-pre-line text-ink-2">{draft.details}</p>
-      {(draft.budget_cents > 0 || draft.due_date) && (
-        <p className="mt-3 border-t-2 border-line pt-2 font-semibold">
-          {[draft.budget_cents > 0 && `Budget ${money(draft.budget_cents)}`, draft.due_date && `Needed by ${day(draft.due_date)}`].filter(Boolean).join(" · ")}
-        </p>
-      )}
-    </div>
-  );
+  return <div className="card mt-6 p-4"><BriefText brief={draft} /></div>;
 }

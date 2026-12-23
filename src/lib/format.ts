@@ -1,3 +1,4 @@
+import type { RequestStatus } from "./requests";
 import type { DeliverableStatus, Invoice, InvoiceStatus, ProjectStatus } from "./types";
 
 export const money = (cents: number) =>
@@ -42,6 +43,14 @@ export const invoiceStatus: Record<InvoiceStatus, { label: string; tone: Tone }>
   draft: { label: "Draft", tone: "muted" },
   sent: { label: "Due", tone: "warn" },
   paid: { label: "Paid", tone: "good" },
+};
+
+export const requestStatus: Record<RequestStatus, { label: string; tone: Tone }> = {
+  waiting: { label: "Waiting for an answer", tone: "warn" },
+  accepted: { label: "Accepted", tone: "good" },
+  declined: { label: "Declined", tone: "bad" },
+  withdrawn: { label: "Withdrawn", tone: "muted" },
+  expired: { label: "No answer in time", tone: "muted" },
 };
 
 export type Tone = "neutral" | "info" | "warn" | "good" | "bad" | "muted";

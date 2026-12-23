@@ -456,6 +456,66 @@ async function main() {
   const plainIn = await signIn("plain@requests.test");
   check(plainIn.to === "/portal" && account("plain@requests.test")?.is_developer === 0, "and land on their portal", plainIn.to || plainIn.error);
 
+  /* ================================================================ */
+  section("Answering a request");
+  /** A client with a request waiting at this developer. */
+  const asked = async (dev: { handle: string }, over: Record<string, string> = {}) => {
+    const c = user(`Asker ${made}`, false);
+    const x = await ask(c, { handle: dev.handle, ...over });
+    const id = n("SELECT id n FROM project_requests WHERE client_id = ? AND status = 'waiting'", c.id);
+    if (!id) check(false, "a test request is waiting", x.error);
+    return { ...c, request: id };
+  };
+  const row = (id: number) => one<{ status: string; project_id: number | null; note: string | null }>("SELECT * FROM project_requests WHERE id = ?", id);
+  const linked = (dev: { id: number }, c: { id: number }) => n("SELECT COUNT(*) n FROM developer_clients WHERE developer_id = ? AND client_id = ?", dev.id, c.id);
+  const projects = (dev: { id: number }) => n("SELECT COUNT(*) n FROM projects WHERE developer_id = ?", dev.id);
+  const activeOf = (dev: { id: number }) => n("SELECT COUNT(*) n FROM projects WHERE developer_id = ? AND status IN ('intake','building','review')", dev.id);
+
+  const drew = await publicDev();
+  const rival = await publicDev();
+  const c1 = await asked(drew);
+  const inbox = await page("/studio/requests", drew.jar);
+  check(inbox.seen.includes("Booking site") && inbox.seen.includes(c1.email) && inbox.seen.includes("$2,000"), "the developer sees the brief, the budget and who's asking", inbox.seen.slice(0, 200));
+  check(/Requests 1 waiting for your answer/.test((await page("/studio", drew.jar)).seen), "and the menu counts it");
+  check(!(await page("/studio/requests", rival.jar)).seen.includes("Booking site"), "another developer doesn't see it");
+  for (const name of ["acceptRequest", "declineRequest"]) {
+    r = await act(name, { id: c1.request }, rival.jar);
+    check(Boolean(ACTION[name]) && row(c1.request).status === "waiting" && projects(rival) === 0, `and can't ${name === "acceptRequest" ? "accept" : "decline"} it`, r.error);
+  }
+  await act("acceptRequest", { id: c1.request }, c1.jar);
+  check(row(c1.request).status === "waiting", "nor can the client accept their own");
+
+  const accepts = await Promise.all(Array.from({ length: 8 }, () => act("acceptRequest", { id: c1.request }, drew.jar)));
+  const pid = row(c1.request).project_id ?? 0;
+  const project = one("SELECT * FROM projects WHERE id = ?", pid);
+  check(row(c1.request).status === "accepted" && projects(drew) === 1 && linked(drew, c1) === 1, "8 accepts at once make one project and one client", `${projects(drew)} ${accepts.map((x) => x.redirect || x.error)}`);
+  check(project?.name === "Booking site" && String(project?.summary).includes("salon") && project?.budget_cents === 200000 && project?.due_date === "2027-03-01" && project?.status === "intake" && project?.client_id === c1.id, "with everything from the brief", JSON.stringify(project));
+  check(accepts.some((x) => x.redirect === `/studio/projects/${pid}`) && n("SELECT COUNT(*) n FROM activity WHERE project_id = ?", pid) === 1, "and opens it");
+  check((await settled(() => mails(c1.email), 1)) === 1 && lastMail(c1.email).includes(`/portal/projects/${pid}`), "the client gets one email linking to it", mails(c1.email));
+  check((await page(`/portal/projects/${pid}`, c1.jar)).seen.includes("Booking site"), "and can open it");
+
+  const c2 = await asked(drew);
+  r = await act("declineRequest", { id: c2.request, note: "x".repeat(501) }, drew.jar);
+  check(/500/.test(r.error) && row(c2.request).status === "waiting", "a note over 500 characters is refused", r.error);
+  await act("declineRequest", { id: c2.request, note: "Booked until May, sorry." }, drew.jar);
+  check(row(c2.request).status === "declined" && (await settled(() => mails(c2.email), 1)) === 1 && lastMail(c2.email).includes("Booked until May"), "declining emails the client the note", lastMail(c2.email));
+  r = await act("acceptRequest", { id: c2.request }, drew.jar);
+  check(Boolean(r.error) && row(c2.request).status === "declined" && linked(drew, c2) === 0, "a declined request can't be accepted after all", r.error);
+  const c3 = await asked(drew);
+  exec("UPDATE project_requests SET expires_at = ? WHERE id = ?", Date.now() - 1, c3.request);
+  r = await act("acceptRequest", { id: c3.request }, drew.jar);
+  check(Boolean(r.error) && row(c3.request).project_id === null, "nor can an overdue one", r.error);
+
+  const rush = await Promise.all([asked(drew), asked(drew), asked(drew), asked(drew)]);
+  const answers = await Promise.all(rush.map((c) => act("acceptRequest", { id: c.request }, drew.jar)));
+  check(activeOf(drew) === 2, "accepting 4 at once never passes the Free limit of 2 active", activeOf(drew));
+  const refused = rush.filter((c) => row(c.request).status === "waiting");
+  check(refused.length === 3 && refused.every((c) => linked(drew, c) === 0) && answers.filter((x) => /Pro/.test(x.error)).length === 3, "the others stay waiting, and the developer is told why", answers.map((x) => x.error || "ok").join(" | "));
+  check((await page("/studio/requests", drew.jar)).text.includes("/account#plan"), "with a link to Pro");
+  exec("UPDATE projects SET status = 'shipped' WHERE developer_id = ?", drew.id);
+  await act("acceptRequest", { id: refused[0].request }, drew.jar);
+  check(row(refused[0].request).status === "accepted", "once there's room, it can be accepted");
+
   await stopServer();
   db.close();
 }

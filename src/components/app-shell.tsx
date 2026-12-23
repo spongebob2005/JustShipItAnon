@@ -11,9 +11,13 @@ import { Logo } from "./ui";
 /** Counts shown next to nav items: what's waiting on this person. One small COUNT query. */
 async function navFor(user: User, area: Area): Promise<NavItem[]> {
   if (area === "studio") {
+    const requests = await get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM project_requests WHERE developer_id = ? AND status = 'waiting' AND expires_at > ?", user.id, Date.now(),
+    );
     return [
       { href: "/studio", label: "Overview", exact: true },
       { href: "/studio/projects/new", label: "New project" },
+      { href: "/studio/requests", label: "Requests", count: requests?.n ?? 0, countLabel: "waiting for your answer" },
       { href: "/studio/clients", label: "Clients" },
       { href: "/studio/invoices", label: "Invoices" },
       { href: "/studio/profile", label: "Profile" },

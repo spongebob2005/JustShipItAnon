@@ -79,6 +79,36 @@ export async function notifyRequestReceived(requestId: number) {
   ]);
 }
 
+/** Tells the client their request was accepted, declined or ran out of time. */
+export async function notifyRequestAnswered(requestId: number) {
+  const r = await get<{ name: string; status: string; note: string | null; project_id: number | null; client_name: string; client_email: string; developer_name: string; developer_contact: string | null }>(
+    `SELECT r.name, r.status, r.note, r.project_id, u.name AS client_name, u.email AS client_email,
+            COALESCE(dv.business_name, dv.name) AS developer_name, dv.contact_email AS developer_contact
+       FROM project_requests r JOIN users u ON u.id = r.client_id JOIN users dv ON dv.id = r.developer_id WHERE r.id = ?`,
+    requestId,
+  );
+  if (!r) return;
+  const base = await appUrl();
+  const said = {
+    accepted: { heading: "Your request was accepted", body: `${r.developer_name} accepted "${r.name}". It has its own page now, where you can follow the work, send messages and find invoices.` },
+    declined: { heading: "Your request was declined", body: `${r.developer_name} can't take on "${r.name}". Your brief is kept, so you can send it to another developer.` },
+    expired: { heading: "Your request ran out of time", body: `${r.developer_name} didn't answer "${r.name}" within 14 days. Your brief is kept, so you can send it to another developer.` },
+  }[r.status];
+  if (!said) return;
+  queueEmails([
+    renderEmail({
+      to: r.client_email,
+      subject: `${said.heading}: ${r.name}`,
+      heading: said.heading,
+      paragraphs: [`Hi ${firstName(r.client_name)},`, said.body],
+      quote: r.note,
+      cta: r.project_id ? { label: "Open the project", url: `${base}/portal/projects/${r.project_id}` } : { label: "Open your portal", url: `${base}/portal` },
+      fromName: r.developer_name,
+      replyTo: r.developer_contact ? { email: r.developer_contact, name: r.developer_name } : null,
+    }),
+  ]);
+}
+
 /* ---------------- deliverables ---------------- */
 
 export async function notifyDeliverableShipped(projectId: number, title: string, version: number, notes: string) {

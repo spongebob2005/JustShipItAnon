@@ -1,12 +1,13 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getUser, requireUser } from "@/lib/auth";
 import { publicProfile } from "@/lib/profiles";
 import { clientIp, consume, type Limit, waitMessage } from "@/lib/rate-limit";
-import { currentDraft, DRAFT_COOKIE, saveDraft, sendRequest } from "@/lib/requests";
+import { accept, currentDraft, decline, DRAFT_COOKIE, saveDraft, sendRequest } from "@/lib/requests";
 import type { FormState } from "@/lib/types";
 
 const HOUR = 60 * 60_000;
@@ -51,4 +52,23 @@ export async function sendDraft(): Promise<FormState> {
   if ("error" in result) return { error: result.error };
   (await cookies()).delete(DRAFT_COOKIE);
   redirect("/portal?request=sent");
+}
+
+/** Studio → Requests → Accept. */
+export async function acceptRequest(_: FormState, formData: FormData): Promise<FormState> {
+  const dev = await requireUser("studio");
+  const result = await accept(Number(formData.get("id")), dev.id);
+  revalidatePath("/studio", "layout");
+  if ("error" in result) return result;
+  redirect(`/studio/projects/${result.projectId}`);
+}
+
+/** Studio → Requests → Decline, with an optional note the client is emailed. */
+export async function declineRequest(_: FormState, formData: FormData): Promise<FormState> {
+  const dev = await requireUser("studio");
+  const note = String(formData.get("note") ?? "").trim();
+  if (note.length > 500) return { error: "The note is too long (500 characters at most)." };
+  const result = await decline(Number(formData.get("id")), dev.id, note);
+  revalidatePath("/studio", "layout");
+  return "error" in result ? result : { ok: true, message: "Declined. We've let them know." };
 }
