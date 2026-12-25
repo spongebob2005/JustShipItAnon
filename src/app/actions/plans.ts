@@ -7,6 +7,7 @@ import { parseAccent } from "@/lib/accent";
 import { requireUser } from "@/lib/auth";
 import { appUrl, plansEnabled, proProducts } from "@/lib/config";
 import { get, run } from "@/lib/db";
+import { offerFor } from "@/lib/offer";
 import { dodo } from "@/lib/payments";
 import { hasPro, planOf } from "@/lib/plans";
 import { milestonesOf, ownedProject } from "@/lib/queries";
@@ -16,6 +17,7 @@ import type { FormState } from "@/lib/types";
 
 const CHECKOUTS_PER_USER: Limit = { limit: 10, windowMs: 60 * 60_000 };
 const DODO_DOWN: FormState = { error: "The payment page didn't open. Try again in a minute." };
+const OFFER_REFUSED: FormState = { error: "The Christmas discount couldn't be applied, so we didn't open the payment page. Try again later, or email us." };
 const NEEDS_PRO: FormState = { error: "This is part of Pro. You can upgrade under Account → Plan." };
 const TEMPLATES_PER_DEVELOPER = 50;
 
@@ -27,6 +29,7 @@ export async function startProCheckout(): Promise<FormState> {
   const wait = await consume([[`pro:checkout:${user.id}`, CHECKOUTS_PER_USER]]);
   if (wait) return { error: waitMessage(wait) };
   const last = await subscriptionOf(user.id);
+  const offer = await offerFor(user.id);
   const back = `${await appUrl()}/account`;
   let url: string | null | undefined;
   try {
@@ -35,12 +38,17 @@ export async function startProCheckout(): Promise<FormState> {
       customer: last ? { customer_id: last.customer_id } : { email: user.email, name: user.name },
       // Which account gets Pro. Read back from Dodo (syncSubscription), never from the browser.
       metadata: accountMetadata(user.id),
+      ...(offer && { discount_codes: [offer.code] }),
+      feature_flags: { allow_discount_code: false },
       return_url: `${back}?plan=done`,
       cancel_url: `${back}#plan`,
     });
     url = session.checkout_url;
   } catch (e) {
-    console.error("[plans] checkout failed:", e instanceof Error ? e.message : e);
+    const why = e instanceof Error ? e.message : String(e);
+    console.error("[plans] checkout failed:", why);
+    // Never fall back to the full price after showing the lower one.
+    if (offer && /discount/i.test(why)) return OFFER_REFUSED;
   }
   if (!url) return DODO_DOWN;
   redirect(url);

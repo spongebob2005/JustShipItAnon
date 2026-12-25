@@ -5,6 +5,7 @@ import { Section } from "@/components/ui";
 import { site } from "@/content/site";
 import { get } from "@/lib/db";
 import { day } from "@/lib/format";
+import { mayHaveOffer, OFFER, offerFor } from "@/lib/offer";
 import { FREE_ACTIVE_PROJECTS, type Plan, PRO_PRICE } from "@/lib/plans";
 import { subscriptionOf } from "@/lib/subscriptions";
 
@@ -14,6 +15,7 @@ export async function PlanSection({ userId, plan, returned }: { userId: number; 
   const settings = plan.pro
     ? await get<{ accent_color: string | null; invoice_reminders: number }>("SELECT accent_color, invoice_reminders FROM users WHERE id = ?", userId)
     : undefined;
+  const offer = plan.pro ? null : await offerFor(userId);
   const ends = sub?.period_ends_at ? day(sub.period_ends_at) : null;
 
   return (
@@ -29,6 +31,11 @@ export async function PlanSection({ userId, plan, returned }: { userId: number; 
             {plan.pro ? (
               <>
                 <p className="text-lg font-bold">Pro, {PRO_PRICE} a month</p>
+                {sub && mayHaveOffer(sub.created_at) && (
+                  <p className="text-ink-2">
+                    If you joined with the {OFFER.name}, your first {OFFER.months} payments are {OFFER.price}. Your receipts show each one.
+                  </p>
+                )}
                 {sub?.status === "past_due" && (
                   <p role="alert" className="font-semibold text-bad">Your last payment failed. Update your card to keep Pro.</p>
                 )}
@@ -42,7 +49,16 @@ export async function PlanSection({ userId, plan, returned }: { userId: number; 
                     ? "You joined before paid plans, so you keep unlimited projects for free."
                     : `${plan.active} of ${FREE_ACTIVE_PROJECTS} active projects used. Shipped and on-hold projects don't count.`}
                 </p>
-                <p className="font-semibold">Pro is {PRO_PRICE} a month and adds:</p>
+                {offer ? (
+                  <div className="border-2 border-ink px-3 py-2">
+                    <p className="label !text-ink">{offer.name}</p>
+                    <p className="mt-1 font-semibold">
+                      Pro is {offer.price} a month for your first {offer.months} months, then {PRO_PRICE} a month.
+                    </p>
+                    <p className="text-ink-2">Ends {offer.lastDay}. The discount is applied for you at checkout.</p>
+                  </div>
+                ) : null}
+                <p className="font-semibold">{offer ? "Pro adds:" : `Pro is ${PRO_PRICE} a month and adds:`}</p>
                 <ul className="list-disc space-y-1 pl-5 text-ink-2">
                   {site.plans.pro.features.filter((f) => !plan.early || f !== site.plans.pro.features[0]).map((f) => <li key={f}>{f}</li>)}
                 </ul>

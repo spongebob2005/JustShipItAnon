@@ -13,6 +13,7 @@ export type Subscription = {
   status: string;
   period_ends_at: number | null;
   cancel_at_period_end: number;
+  created_at: number;
 };
 
 /** The developer's subscription that matters: a running one first, else the most recent. */

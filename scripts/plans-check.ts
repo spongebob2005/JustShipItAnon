@@ -31,8 +31,9 @@ const DAY = 86_400_000;
 /* ---------- stand-in Dodo ---------- */
 type Sub = { subscription_id: string; product_id: string; status: string; metadata: Record<string, string>; next_billing_date: string; cancel_at_next_billing_date: boolean; created_at: string; customer: { customer_id: string; email: string; name: string } };
 const subs = new Map<string, Sub>();
-let lastCheckout: { metadata?: Record<string, string>; product_cart?: { product_id: string }[]; customer?: Record<string, string>; return_url?: string } = {};
+let lastCheckout: { metadata?: Record<string, string>; product_cart?: { product_id: string }[]; customer?: Record<string, string>; return_url?: string; discount_codes?: string[]; feature_flags?: { allow_discount_code?: boolean } } = {};
 let dodoDown = false;
+let codeMissing = false;
 const fakeDodo = http
   .createServer(async (req, res) => {
     let body = "";
@@ -42,6 +43,7 @@ const fakeDodo = http
     const url = req.url ?? "";
     if (req.method === "POST" && url === "/checkouts") {
       lastCheckout = JSON.parse(body);
+      if (codeMissing && lastCheckout.discount_codes) return send(404, { code: "NOT_FOUND", message: "Discount code 'X' doesn't exist" });
       return send(200, { session_id: "cks_1", checkout_url: "https://checkout.dodo.test/cks_1" });
     }
     if (req.method === "POST" && /^\/customers\/[^/]+\/customer-portal\/session/.test(url)) return send(200, { link: `https://portal.dodo.test/${url.split("/")[2]}` });
@@ -123,6 +125,9 @@ const stopServer = () =>
 
 async function main() {
   await start(ENV);
+  // Only after this: the database module reads its path from here, and must never open the real one.
+  Object.assign(process.env, ENV);
+  const { liveOffer, OFFER, offerInTerms } = await import("../src/lib/offer");
   await page("/portal", "jsia_session=nobody"); // the first query creates the tables
   const db = new DatabaseSync(DB_PATH, { timeout: 10_000 });
   const one = (sql: string, ...p: (string | number)[]) => db.prepare(sql).get(...p) as Record<string, string | number | null> | undefined;
@@ -190,10 +195,20 @@ async function main() {
   check(/Pro/.test((await act("saveTemplate", { project_id: first, name: "T" }, free.cookie, true)).error), "templates are refused");
   check((await act("startProCheckout", {}, client.cookie, true)).redirect.includes("/portal"), "a client can't start a checkout");
 
-  section("Upgrading");
+  section("Upgrading, with the Christmas offer until it ends");
   const go = await act("startProCheckout", {}, free.cookie, true);
   check(go.redirect.includes("https://checkout.dodo.test/"), "Upgrade opens Dodo's checkout", go.redirect || go.error || go.status);
   check(lastCheckout.metadata?.user_id === String(free.id) && lastCheckout.product_cart?.[0].product_id === PRO, "for the Pro product and this account", JSON.stringify(lastCheckout));
+  const onOffer = liveOffer() !== null; // the server runs on today's date, so these hold during the offer and after it
+  const usesOffer = () => lastCheckout.discount_codes?.[0] === OFFER.code;
+  check(usesOffer() === onOffer && lastCheckout.feature_flags?.allow_discount_code === false, `the discount is ${onOffer ? "applied for them" : "gone, as the offer is over"}`, JSON.stringify(lastCheckout));
+  check((await page("/account", free.cookie)).text.includes(OFFER.price) === onOffer, `Account ${onOffer ? "shows" : "no longer shows"} the offer price`);
+  if (onOffer) {
+    codeMissing = true;
+    const refused = await act("startProCheckout", {}, free.cookie, true);
+    check(/discount/.test(refused.error) && !refused.redirect, "if Dodo refuses the discount, they aren't sent on to pay full price", refused.redirect || refused.error);
+    codeMissing = false;
+  }
   makeSub("sub_free", free.id);
   check((await webhook("subscription.active", "sub_free", "active", `whsec_${Buffer.from("not-the-secret").toString("base64")}`)) === 400 && !(await isPro(free)), "a forged webhook is refused");
   await page("/account?plan=done&subscription_id=sub_free", other.cookie);
@@ -248,7 +263,6 @@ async function main() {
   check(csv.type.startsWith("text/csv") && csv.text.includes("500.00") && csv.text.includes(`"'=HYPERLINK(""https`) && csv.text.includes(`;'=1+1"`), "the CSV downloads, and a formula in a title stays text", csv.text);
 
   section("Reminders");
-  Object.assign(process.env, ENV);
   const { sendInvoiceReminders } = await import("../src/lib/reminders");
   const reminders = () => n("SELECT COUNT(*) n FROM emails WHERE to_email = 'client@plans.test' AND subject LIKE 'Reminder:%'");
   const dueIn = (days: number) => db.prepare("UPDATE invoices SET due_date = ?, created_at = ? WHERE id = ?").run(new Date(Date.now() + days * DAY).toISOString().slice(0, 10), Date.now() - 60 * DAY, inv);
@@ -277,6 +291,8 @@ async function main() {
   await webhook("subscription.active", "sub_free", "active"); // an old event arriving late
   check(!(await isPro(free)), "cancelled ends Pro, and a late 'active' event doesn't bring it back");
   check(active(free) === 5 && n("SELECT COUNT(*) n FROM project_templates") === 1, "no project or template is touched");
+  await act("startProCheckout", {}, free.cookie, true);
+  check(!lastCheckout.discount_codes && !(await page("/account", free.cookie)).text.includes("Christmas"), "coming back, they pay the normal price: the offer is once per person");
   await setStatus(free, parked, "review");
   check(one("SELECT status FROM projects WHERE id = ?", parked)?.status === "review", "active projects keep working");
   check((await create(free, "One more")).redirect.includes("limit=1"), "but a new one has to wait");
@@ -299,6 +315,9 @@ async function main() {
   section("The public pages");
   const home = (await page("/")).text;
   check(home.includes('id="pricing"') && !home.includes("Opening soon") && !home.includes("Free while we"), "home shows pricing and no longer says it's all free");
+  check(home.includes(OFFER.price) === onOffer && home.includes("$9"), `home ${onOffer ? "shows the offer next to" : "shows only"} the normal price`);
+  check((await page("/terms")).text.includes(OFFER.price) === (offerInTerms() !== null) && (await page("/refunds")).text.includes(OFFER.price) === (offerInTerms() !== null), "terms and refunds give its conditions while anyone can be on it");
+  check(liveOffer(OFFER.starts - 1) === null && liveOffer(OFFER.starts) !== null && liveOffer(OFFER.ends - 1) !== null && liveOffer(OFFER.ends) === null, "it starts and stops on its dates");
   check((await page("/terms")).text.includes("Dodo Payments") && (await page("/privacy")).text.includes("Dodo Payments"), "terms and privacy mention the paid plan");
 
   section("With Dodo in test mode, as on the live site now");
@@ -311,7 +330,7 @@ async function main() {
   for (let i = 0; i < 3; i++) await create(other, `Open ${i}`);
   check(active(other) === 3, "there's no project limit");
   const off = (await page("/")).text;
-  check(off.includes('id="pricing"') && off.includes("Opening soon") && !off.includes("then upgrade") && off.includes("Free while we"), "home shows the price, with Pro not on sale yet");
+  check(off.includes('id="pricing"') && off.includes("Opening soon") && !off.includes("then upgrade") && off.includes("Free while we") && !off.includes(OFFER.price), "home shows the price, with Pro not on sale yet");
   const refunds = await page("/refunds");
   check(refunds.status === 200 && refunds.text.includes("within 14 days") && off.includes('href="/refunds"'), "the refund policy is public and linked");
   check(!(await page("/account", other.cookie)).text.includes('id="plan"'), "and neither does Account");

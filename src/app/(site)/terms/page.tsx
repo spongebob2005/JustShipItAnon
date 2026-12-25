@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/legal-page";
+import { OfferTerms } from "@/components/offer-terms";
 import { site } from "@/content/site";
 import { plansEnabled } from "@/lib/config";
 import { FREE_ACTIVE_PROJECTS, PRO_PRICE } from "@/lib/plans";
@@ -18,6 +19,7 @@ const priceWithPlans = (
       once, or subscribe to Pro for {PRO_PRICE} a month plus any tax. Developers who joined before paid plans keep unlimited
       projects for free.
     </p>
+    <OfferTerms />
     <p className="mt-3">
       Pro is sold by Dodo Payments, which handles the payment and tax. It renews every month until you cancel, which you can do
       any time from Account → Plan. When Pro ends, your projects and invoices stay; you just can&apos;t start or reopen a
@@ -152,7 +154,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
 export default function TermsPage() {
   return (
     <LegalPage
-      updated={"23 December 2026"}
+      updated={"25 December 2026"}
       title="Terms of"
       accent="use."
       lead={<>The rules for using {site.name}, in plain words. Questions? Email {mail}.</>}

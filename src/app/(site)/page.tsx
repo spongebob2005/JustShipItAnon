@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { site } from "@/content/site";
 import { plansEnabled } from "@/lib/config";
+import { liveOffer } from "@/lib/offer";
 import { PRO_PRICE } from "@/lib/plans";
 
 export default function Home() {
@@ -278,6 +279,7 @@ function Money() {
 /** Always shown, so the price is public before Pro can be bought; until then Pro says "Opening soon". */
 function Plans() {
   const open = plansEnabled();
+  const offer = liveOffer();
   const plans = [
     { ...site.plans.free, price: "$0", pro: false },
     { ...site.plans.pro, price: PRO_PRICE, pro: true },
@@ -294,8 +296,21 @@ function Plans() {
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-lg font-bold">{p.name}</h3>
               {p.pro && !open && <span className="label border-2 border-ink px-2 py-1 !text-ink">Opening soon</span>}
+              {p.pro && offer && <span className="label border-2 border-ink px-2 py-1 !text-ink">{offer.name}</span>}
             </div>
-            <p className="mt-2"><span className="display text-5xl">{p.price}</span> <span className="text-sm text-muted">a month</span></p>
+            {p.pro && offer ? (
+              <>
+                <p className="mt-2">
+                  <s className="mr-2 text-2xl text-muted"><span className="sr-only">Normally </span>{p.price}</s>
+                  <span className="display text-5xl">{offer.price}</span> <span className="text-sm text-muted">a month</span>
+                </p>
+                <p className="mt-2 text-sm font-semibold">
+                  For your first {offer.months} months, then {p.price} a month. Ends {offer.lastDay}.
+                </p>
+              </>
+            ) : (
+              <p className="mt-2"><span className="display text-5xl">{p.price}</span> <span className="text-sm text-muted">a month</span></p>
+            )}
             <ul className="mb-6 mt-6 list-disc space-y-2 pl-5 text-sm text-ink-2">
               {p.features.map((f) => <li key={f}>{f}</li>)}
             </ul>
