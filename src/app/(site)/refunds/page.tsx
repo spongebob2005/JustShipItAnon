@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage } from "@/components/legal-page";
+import { OfferTerms } from "@/components/offer-terms";
 import { site } from "@/content/site";
 import { PRO_PRICE } from "@/lib/plans";
 
@@ -30,11 +31,14 @@ const sections: { title: string; body: React.ReactNode }[] = [
   {
     title: "Cancelling",
     body: (
-      <p>
-        Pro costs {PRO_PRICE} a month plus any tax, and renews every month until you cancel. Cancel any time from Account → Plan →
-        Card, receipts and cancelling. Choose to cancel on the next billing date and you keep Pro until then, with nothing more to
-        pay. Cancel immediately and Pro ends straight away.
-      </p>
+      <>
+        <p>
+          Pro costs {PRO_PRICE} a month plus any tax, and renews every month until you cancel. Cancel any time from Account → Plan →
+          Card, receipts and cancelling. Choose to cancel on the next billing date and you keep Pro until then, with nothing more to
+          pay. Cancel immediately and Pro ends straight away.
+        </p>
+        <OfferTerms />
+      </>
     ),
   },
   {
@@ -60,7 +64,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
 export default function RefundsPage() {
   return (
     <LegalPage
-      updated="23 December 2026"
+      updated="25 December 2026"
       title="Refund"
       accent="policy."
       lead={<>What happens if you change your mind about Pro. Questions? Email {mail}.</>}

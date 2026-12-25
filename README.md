@@ -162,7 +162,7 @@ Settings live in `.env.local` in the project root (git-ignored; start from `.env
 | `RESEND_API_KEY`, `EMAIL_FROM` | email | Sends through Resend instead (needs a verified domain). Used instead of the others when set |
 | `OPERATOR_EMAIL` | optional | Whoever runs the site (comma-separated). Gets site-upkeep warnings only, such as an expiring email key, a day close to Brevo's email limit, or a reported page or request; otherwise never anything about a developer's clients |
 | `DIRECTORY_ENABLED` | optional | `1` shows the public developer list at `/developers` |
-| `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRO_PRODUCT_ID` | paid plans | Sell the Pro plan through Dodo Payments. Plans stay off until all three are set and, in production, `DODO_PAYMENTS_ENVIRONMENT=live_mode`. The Dodo product's price must match `PRO_PRICE` in `src/lib/plans.ts` |
+| `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRO_PRODUCT_ID` | paid plans | Sell the Pro plan through Dodo Payments. Plans stay off until all three are set and, in production, `DODO_PAYMENTS_ENVIRONMENT=live_mode`. The Dodo product's price must match `PRO_PRICE` in `src/lib/plans.ts`, and a discount with the code in `src/lib/offer.ts` must exist in Dodo while that offer runs |
 | `PLANS_ALLOW_TEST_MODE` | staging only | `1` runs plans against Dodo's test mode. Never on the real site: test cards would buy Pro |
 | `DODO_PAYMENTS_PRODUCT_ID` | older invoices only | Lets the webhook finish card payments started before those were removed; leave it unset on a new install |
 
