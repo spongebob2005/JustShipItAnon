@@ -30,7 +30,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Light / dark choice from the theme cookie; none means follow the OS (see globals.css).
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
   return (
-    <html lang="en" className={`${archivo.variable} ${mono.variable}`} data-theme={theme === "system" ? undefined : theme}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${archivo.variable} ${mono.variable}`} data-theme={theme === "system" ? undefined : theme}>
       <body className="min-h-dvh">{children}</body>
     </html>
   );

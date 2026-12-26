@@ -359,6 +359,67 @@ textarea.input {
   }
 }
 
+/* Scroll animations. "draw" grows a line from left to right. */
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Screen only, and off for people who ask for less motion. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* Browsers without scroll animations skip this and show everything normally. */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: rise 1ms linear both;
+      animation-timeline: view();
+      animation-range: entry 0px entry 220px;
+    }
+    .draw {
+      transform-origin: left;
+      animation: draw 1ms linear both;
+      animation-timeline: view();
+      animation-range: cover 10% cover 50%;
+    }
+  }
+}
+
+/* The portal card holds still while its rows arrive, oldest (bottom) first. Large screens only. */
+@media screen and (prefers-reduced-motion: no-preference) and (min-width: 64rem) and (min-height: 43.75rem) {
+  @supports (animation-timeline: view()) {
+    .pin-track {
+      height: 220vh;
+      view-timeline: --portal block;
+    }
+    .pin {
+      position: sticky;
+      /* Centres the 340px card in the space under the 64px header. */
+      top: calc(50vh - 138px);
+    }
+    .pin-rows > :nth-child(n + 3) {
+      animation: rise 1ms linear both;
+      animation-timeline: --portal;
+    }
+    .pin-rows > :nth-child(5) {
+      animation-range: contain 10% contain 25%;
+    }
+    .pin-rows > :nth-child(4) {
+      animation-range: contain 35% contain 50%;
+    }
+    .pin-rows > :nth-child(3) {
+      animation-range: contain 60% contain 75%;
+    }
+    .pin-rows .draw {
+      animation-timeline: --portal;
+      animation-range: contain 10% contain 75%;
+    }
+  }
+}
+
 /* Touch screens. Kept after .input and .btn-sm so these win over their defaults. */
 @media (pointer: coarse) {
   /* iOS zooms the page into any field under 16px and doesn't zoom back out. */
