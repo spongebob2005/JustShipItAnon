@@ -337,3 +337,7 @@ All policy lives in `src/lib/security.ts`, and `npm run security:check` verifies
 - **Brevo**, **Gmail** or **Resend** for email, **Google** for optional sign-in
 - **Vercel** hosting with **Vercel Schedules**: a daily job and a weekly email key check
 - **Dodo Payments** for the Pro plan
+
+## License
+
+**This is not an open source project.** The code is public to read, but you may not use, copy, modify, host or share it without written permission. All rights reserved; see [LICENSE.md](LICENSE.md).
