@@ -140,7 +140,7 @@ function Features() {
       <SectionHead id="features" kicker="// What you get" title="One place per project.">
         Everything a client project needs between &ldquo;here&apos;s the link&rdquo; and &ldquo;paid&rdquo;, without four tools and an email chain.
       </SectionHead>
-      <div className="grid border-l-2 border-t-2 border-ink grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="reveal grid border-l-2 border-t-2 border-ink grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
         {site.features.map((s) => (
           <article key={s.code} className="group border-b-2 border-r-2 border-ink bg-card p-6 transition-colors hover:bg-ink hover:text-paper">
             <p className="label group-hover:!text-paper">{s.code}</p>
@@ -161,7 +161,7 @@ function Steps() {
           Your client follows the same route on their project page, so they always know what&apos;s next and what&apos;s waiting on them.
         </SectionHead>
         <ol className="relative grid gap-6 grid-cols-1 md:grid-cols-5">
-          <div className="absolute left-0 right-0 top-5 hidden h-0.5 bg-ink md:block" aria-hidden />
+          <div className="draw absolute left-0 right-0 top-5 hidden h-0.5 bg-ink md:block" aria-hidden />
           {site.steps.map((p, i) => (
             <li key={p.step} className="relative">
               <span className={`relative grid size-10 place-items-center border-2 border-ink font-mono text-sm font-bold ${i === site.steps.length - 1 ? "bg-signal text-signal-ink" : "bg-card"}`}>
@@ -188,7 +188,7 @@ function Steps() {
 /** A real screenshot of the portal, framed in the brand's offset-shadow card. `children` is the alt text. */
 function Shot({ src, width, height, caption, children }: { src: string; width: number; height: number; caption: string; children: string }) {
   return (
-    <figure>
+    <figure className="reveal">
       <div className="relative mr-3 sm:mr-0">
         <div className="absolute inset-0 translate-x-3 translate-y-3 bg-ink" aria-hidden />
         {/* eslint-disable-next-line @next/next/no-img-element -- a static screenshot: no image optimiser needed */}
@@ -205,47 +205,50 @@ function PortalPreview() {
       <SectionHead id="portal" kicker="// Client portal" title="Your client always knows where it stands.">
         They sign in and see exactly what you shipped, what is waiting on them, and what they owe. No status emails.
       </SectionHead>
-      {/* mr-3 on phones leaves room for the 12px offset shadow, which would otherwise pass the screen edge. */}
-      <div className="relative mr-3 sm:mr-0">
-        <div className="absolute inset-0 translate-x-3 translate-y-3 bg-ink" aria-hidden />
-        <div className="relative border-2 border-ink bg-card">
-          <div className="flex items-center gap-2 border-b-2 border-ink bg-paper-2 px-4 py-2">
-            <span className="size-3 border-2 border-ink bg-signal" />
-            <span className="size-3 border-2 border-ink" />
-            <span className="size-3 border-2 border-ink" />
-            <span className="label ml-3">portal / projects / JSI-0042</span>
-          </div>
-          <div className="grid gap-6 p-6 grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="display text-2xl">Customer dashboard</h3>
-                <span className="badge tone-warn">In review</span>
-              </div>
-              <div className="h-2.5 border-2 border-ink"><div className="h-full w-3/5 bg-signal" /></div>
-              {[
-                ["Staging build", "v2", "Awaiting review", "warn"],
-                ["Staging build", "v1", "Changes requested", "bad"],
-                ["Wireframes", "v1", "Approved", "good"],
-              ].map(([t, v, s, tone]) => (
-                <div key={t + v} className="flex flex-wrap items-center justify-between gap-2 border-2 border-ink p-3">
-                  <div>
-                    <p className="font-semibold">{t} <span className="font-mono text-xs text-muted">{v}</span></p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`badge tone-${tone}`}>{s}</span>
-                    {tone === "warn" && <span className="btn btn-sm btn-signal">Approve</span>}
-                  </div>
-                </div>
-              ))}
+      {/* pin-track is the tall scroll area; pin is the card that stays still inside it (see globals.css). */}
+      <div className="pin-track">
+        {/* mr-3 on phones leaves room for the 12px offset shadow, which would otherwise pass the screen edge. */}
+        <div className="pin relative mr-3 sm:mr-0">
+          <div className="absolute inset-0 translate-x-3 translate-y-3 bg-ink" aria-hidden />
+          <div className="relative border-2 border-ink bg-card">
+            <div className="flex items-center gap-2 border-b-2 border-ink bg-paper-2 px-4 py-2">
+              <span className="size-3 border-2 border-ink bg-signal" />
+              <span className="size-3 border-2 border-ink" />
+              <span className="size-3 border-2 border-ink" />
+              <span className="label ml-3">portal / projects / JSI-0042</span>
             </div>
-            <div className="space-y-3 border-2 border-ink p-4">
-              <p className="label">Activity</p>
-              {["Shipped Staging build v2", "You requested changes on v1", "Invoice sent: Final payment", "Approved Wireframes v1"].map((a, i) => (
-                <p key={a} className="flex gap-3 text-sm">
-                  <span className={`mt-1.5 size-2 shrink-0 ${i === 0 ? "bg-signal" : "bg-ink"}`} />
-                  {a}
-                </p>
-              ))}
+            <div className="grid gap-6 p-6 grid-cols-1 lg:grid-cols-[1.4fr_1fr]">
+              <div className="pin-rows space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="display text-2xl">Customer dashboard</h3>
+                  <span className="badge tone-warn">In review</span>
+                </div>
+                <div className="h-2.5 border-2 border-ink"><div className="draw h-full w-3/5 bg-signal" /></div>
+                {[
+                  ["Staging build", "v2", "Awaiting review", "warn"],
+                  ["Staging build", "v1", "Changes requested", "bad"],
+                  ["Wireframes", "v1", "Approved", "good"],
+                ].map(([t, v, s, tone]) => (
+                  <div key={t + v} className="flex flex-wrap items-center justify-between gap-2 border-2 border-ink p-3">
+                    <div>
+                      <p className="font-semibold">{t} <span className="font-mono text-xs text-muted">{v}</span></p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className={`badge tone-${tone}`}>{s}</span>
+                      {tone === "warn" && <span className="btn btn-sm btn-signal">Approve</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-3 border-2 border-ink p-4">
+                <p className="label">Activity</p>
+                {["Shipped Staging build v2", "You requested changes on v1", "Invoice sent: Final payment", "Approved Wireframes v1"].map((a, i) => (
+                  <p key={a} className="flex gap-3 text-sm">
+                    <span className={`mt-1.5 size-2 shrink-0 ${i === 0 ? "bg-signal" : "bg-ink"}`} />
+                    {a}
+                  </p>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -262,7 +265,7 @@ function Money() {
           <p className="label mb-3 !text-paper/65">{"// "}Getting paid</p>
           <h2 className="display text-4xl sm:text-5xl">{site.money.title}</h2>
         </div>
-        <div className="grid gap-6 grid-cols-1 lg:grid-cols-3">
+        <div className="reveal grid gap-6 grid-cols-1 lg:grid-cols-3">
           {(plansEnabled() ? [...site.money.points.slice(0, 2), site.withPlans.moneyPoint] : site.money.points).map((p, i) => (
             <article key={p.title} className={`flex flex-col border-2 p-6 ${i === 1 ? "border-signal bg-signal text-signal-ink" : "border-paper/30"}`}>
               <h3 className="display text-2xl">{p.title}</h3>
@@ -290,7 +293,7 @@ function Plans() {
         <p className="label mb-3">{"// "}Pricing</p>
         <h2 className="display text-4xl sm:text-5xl">{site.plans.title}</h2>
       </div>
-      <div className="grid max-w-4xl gap-6 grid-cols-1 md:grid-cols-2">
+      <div className="reveal grid max-w-4xl gap-6 grid-cols-1 md:grid-cols-2">
         {plans.map((p) => (
           <article key={p.name} className={`flex flex-col border-2 border-ink bg-card p-6 ${p.pro ? "shadow-[6px_6px_0_var(--signal)]" : ""}`}>
             <div className="flex items-center justify-between gap-3">
